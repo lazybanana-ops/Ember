@@ -3,7 +3,14 @@ use std::{
     fs, io,
     time::{SystemTime, UNIX_EPOCH},
 };
-pub const FIVE: u64 = 300_000;
+pub const PRESETS: [u64; 8] = [1, 3, 5, 10, 15, 25, 45, 60];
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Duration(u64);
+impl Default for Duration {
+    fn default() -> Self {
+        Self(5)
+    }
+}
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 pub enum Timer {
     #[default]
@@ -15,6 +22,7 @@ pub enum Timer {
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 pub struct State {
     pub timer: Timer,
+    duration: Duration,
     pub quiet: bool,
     alert_until: u64,
     pub unsaved: bool,
@@ -30,6 +38,12 @@ pub fn current() -> State {
     CURRENT.get()
 }
 impl State {
+    pub fn minutes(self) -> u64 {
+        self.duration.0
+    }
+    pub fn length(self) -> u64 {
+        self.minutes() * 60_000
+    }
     pub fn alert(self, t: u64) -> bool {
         self.timer == Timer::Finished && !self.quiet && t < self.alert_until
     }
@@ -49,7 +63,7 @@ impl State {
                 Some(if visible {
                     ((ms - 1) % 1000 + 1) as u32
                 } else {
-                    ms.min(FIVE) as u32
+                    ms.min(self.length()) as u32
                 })
             }
             _ if !visible => None,
@@ -70,10 +84,13 @@ impl State {
             }
         }
         match action {
+            Some(Preset(minutes)) if self.timer == Idle && PRESETS.contains(&minutes) => {
+                self.duration = Duration(minutes);
+            }
             Some(Primary) => {
                 self.timer = match self.timer {
-                    Idle | Finished => Running(t + FIVE),
-                    Running(end) => Paused((end - t).min(FIVE)),
+                    Idle | Finished => Running(t + self.length()),
+                    Running(end) => Paused((end - t).min(self.length())),
                     Paused(ms) => Running(t + ms),
                 };
                 self.alert_until = 0;
@@ -96,25 +113,32 @@ impl State {
             Timer::Paused(ms) => ("pause", ms),
             Timer::Finished => ("done", 0),
         };
-        format!("1 {} {kind} {value}", self.quiet)
+        format!("2 {} {kind} {value} {}", self.quiet, self.minutes())
     }
     fn decode(s: &str) -> Option<Self> {
         let mut fields = s.split_whitespace();
-        if fields.next()? != "1" {
-            return None;
-        }
+        let version = fields.next()?;
         let quiet = fields.next()?.parse().ok()?;
         let kind = fields.next()?;
         let ms = fields.next()?.parse().ok()?;
+        let minutes = match version {
+            "1" => 5,
+            "2" => fields.next()?.parse().ok()?,
+            _ => return None,
+        };
+        if !PRESETS.contains(&minutes) {
+            return None;
+        }
         let timer = match (kind, ms) {
             ("idle", 0) => Timer::Idle,
             ("done", 0) => Timer::Finished,
-            ("pause", 1..=FIVE) => Timer::Paused(ms),
+            ("pause", 1..) if ms <= minutes * 60_000 => Timer::Paused(ms),
             ("run", 1..=253402300799999) => Timer::Running(ms),
             _ => return None,
         };
         fields.next().is_none().then_some(Self {
             timer,
+            duration: Duration(minutes),
             quiet,
             ..Self::default()
         })
@@ -153,6 +177,9 @@ pub fn sync(action: Option<super::Action>) {
     let before = current();
     let mut state = before;
     state.advance(now(), action);
+    if matches!(before.timer, Timer::Running(_)) && state.timer == Timer::Finished {
+        crate::hub::log_focus(state.minutes());
+    }
     if before != state || state.unsaved {
         state.unsaved = save(state).is_err();
         CURRENT.set(state)
@@ -173,6 +200,19 @@ mod tests {
     use crate::Action::*;
     fn restart(state: State) -> State {
         State::decode(&state.encode()).unwrap()
+    }
+    #[test]
+    fn timer_preset_survives_relaunch_and_legacy_data() {
+        let mut state = State::decode("1 false pause 60000").unwrap();
+        assert_eq!(state.minutes(), 5);
+        state.advance(10, Some(Clear));
+        state.advance(20, Some(Preset(25)));
+        state.advance(30, Some(Primary));
+        state.advance(60030, Some(Primary));
+        let restored = restart(state);
+        assert_eq!(restored.minutes(), 25);
+        assert_eq!(restored.countdown(9_999_999).as_deref(), Some("24:00"));
+        assert!(State::decode("2 false pause 60001 1").is_none());
     }
     #[test]
     fn sleep_and_relaunch() {

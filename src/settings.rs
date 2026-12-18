@@ -36,14 +36,30 @@ fn refresh() {
         return;
     }
     let a = appearance::get();
+    unsafe {
+        SetDlgItemTextW(
+            h,
+            28,
+            wide(["Style   Classic", "Style   Floating", "Style   Glass"][a.style as usize])
+                .as_ptr(),
+        );
+        SetDlgItemTextW(
+            h,
+            29,
+            wide(["Glow   Fire", "Glow   Aurora", "Glow   Off"][a.effect as usize]).as_ptr(),
+        );
+    }
     let controls = [
         ("Theme", ["Dark", "Light", "Contrast"][a.theme as usize]),
-        ("Accent", ["Amber", "Mint", "Violet"][a.accent as usize]),
+        ("Accent", ["Green", "Blue", "Violet"][a.accent as usize]),
         ("Opacity", ["100%", "90%", "80%"][a.opacity as usize]),
         ("Corners", ["Round", "Soft", "Square"][a.radius as usize]),
         ("Width", ["Standard", "Wide"][a.wide as usize]),
         ("Reset appearance", ""),
-        ("Mascot", ["Ember", "Off", "Picture"][a.mode as usize]),
+        (
+            "Mascot",
+            ["Eyes", "Off", "Picture", "Spirit"][a.mode as usize],
+        ),
         ("Side", ["Left", "Right"][a.right as usize]),
         ("Picture size", ["30", "24", "18"][a.size as usize]),
         ("Zoom", ["1x", "1.5x", "2x"][a.zoom as usize]),
@@ -83,6 +99,8 @@ fn change(id: usize, path: Option<&Path>) {
     let before = a.clone();
     let cycle = |v: &mut u8| *v = (*v + 1) % 3;
     match id {
+        28 => cycle(&mut a.style),
+        29 => cycle(&mut a.effect),
         10 => cycle(&mut a.theme),
         11 => cycle(&mut a.accent),
         12 => cycle(&mut a.opacity),
@@ -90,12 +108,21 @@ fn change(id: usize, path: Option<&Path>) {
         14 => a.wide ^= 1,
         15 => {
             a.theme = 0;
+            a.style = 0;
+            a.effect = 0;
             a.accent = 0;
             a.opacity = 0;
             a.radius = 0;
             a.wide = 0;
         }
-        16 => a.mode = (a.mode + 1) % if a.art.is_some() { 3 } else { 2 },
+        16 => {
+            a.mode = match a.mode {
+                0 => 3,
+                3 if a.art.is_some() => 2,
+                3 | 2 => 1,
+                _ => 0,
+            }
+        }
         17 => a.right ^= 1,
         18 => cycle(&mut a.size),
         19 => cycle(&mut a.zoom),
@@ -108,6 +135,8 @@ fn change(id: usize, path: Option<&Path>) {
         23 => {
             a = Look {
                 theme: a.theme,
+                style: a.style,
+                effect: a.effect,
                 accent: a.accent,
                 opacity: a.opacity,
                 radius: a.radius,
@@ -292,7 +321,8 @@ pub fn open(island: HWND) {
         for i in 0..3 {
             child(24 + i, "", 16 + i as i32 * 124, 386, 116, 36);
         }
-        child(7, "Preview changes on the island above.", 16, 354, 364, 22);
+        child(28, "", 16, 351, 179, 29);
+        child(29, "", 201, 351, 179, 29);
         refresh();
         ShowWindow(h, SW_SHOW);
         SetForegroundWindow(h);
@@ -350,6 +380,16 @@ pub fn cycles(hwnd: HWND) {
         let click = |id| unsafe {
             SendMessageW(h, WM_COMMAND, id, 0);
         };
+        for style in [1, 2, 0] {
+            click(28);
+            assert_eq!(appearance::get().style, style);
+            click(29);
+            assert_eq!(appearance::get().effect, style);
+        }
+        click(16);
+        assert_eq!(appearance::get().mode, 3);
+        click(24);
+        assert_eq!(appearance::get().mode, 0);
         click(10);
         assert_eq!(appearance::get().theme, 1);
         click(15);

@@ -7,6 +7,8 @@ use windows::{
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Look {
     pub theme: u8,
+    pub style: u8,
+    pub effect: u8,
     pub accent: u8,
     pub opacity: u8,
     pub radius: u8,
@@ -60,7 +62,7 @@ impl Look {
     fn encode(&self) -> Vec<u8> {
         let mut data = vec![
             1,
-            self.theme,
+            self.theme + 3 * self.style + 9 * self.effect,
             self.accent,
             self.opacity,
             self.radius,
@@ -81,12 +83,12 @@ impl Look {
     fn decode(bytes: &[u8]) -> Option<Self> {
         let &[
             1,
-            theme @ 0..=2,
+            theme @ 0..=26,
             accent @ 0..=2,
             opacity @ 0..=2,
             radius @ 0..=2,
             wide @ 0..=1,
-            mode @ 0..=2,
+            mode @ 0..=3,
             right @ 0..=1,
             size @ 0..=2,
             zoom @ 0..=2,
@@ -111,7 +113,9 @@ impl Look {
             _ => return None,
         };
         Some(Self {
-            theme,
+            theme: theme % 3,
+            style: (theme / 3) % 3,
+            effect: theme / 9,
             accent,
             opacity,
             radius,
@@ -127,9 +131,9 @@ impl Look {
     }
     pub fn palette(&self) -> (u32, u32, u32, u32) {
         let (bg, fg, button, colors) = match self.theme {
-            1 => (0xfff6ed, 0x251e22, 0xeaded5, [0x8c3714, 0x006459, 0x5539a0]),
+            1 => (0xf6f8fb, 0x181920, 0xe2e6ed, [0x08743e, 0x006499, 0x5539a0]),
             2 => (0, 0xffffff, 0x333333, [0xffff00, 0x00ffff, 0xffffff]),
-            _ => (0x030303, 0xffffff, 0x202022, [0xffb735, 0x55efa6, 0xb499ff]),
+            _ => (0x000000, 0xffffff, 0x171719, [0x30c759, 0x53caff, 0xb499ff]),
         };
         (bg, fg, button, colors[self.accent as usize])
     }

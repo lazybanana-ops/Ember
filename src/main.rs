@@ -1,8 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod appearance;
+mod ask;
+mod extras;
+mod hub;
+mod media;
+mod motion;
 mod render;
+mod services;
 mod settings;
+mod shelf;
+mod tasks;
 #[cfg(test)]
 mod tests;
 mod timer;
@@ -16,7 +24,7 @@ use windows_sys::{
         Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint},
         System::{LibraryLoader::GetModuleHandleW, SystemInformation::GetLocalTime},
         UI::{
-            Controls::WM_MOUSELEAVE,
+            Controls::{WM_MOUSEHOVER, WM_MOUSELEAVE},
             HiDpi::*,
             Input::{KeyboardAndMouse::*, *},
             WindowsAndMessaging::*,
@@ -38,12 +46,11 @@ thread_local! {
     static HOVER: std::cell::Cell<Option<Action>> = const { std::cell::Cell::new(None) };
 }
 
-// Centers of the three icon buttons in logical pixels.
-const TOOLS: [(Action, i32, &str); 3] = [
-    (Action::Collapse, 25, "Collapse"),
-    (Action::Customize, 56, "Customize"),
-    (Action::Hide, 87, "Hide to tray"),
-];
+const HOVER_CLOSE: usize = 7;
+thread_local! {
+    static PREVIEW:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+    static BLOCK_HOVER:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+}
 
 #[derive(Clone, Copy)]
 struct Layout {
@@ -59,9 +66,9 @@ impl Layout {
 
     fn logical_size(self) -> (i32, i32) {
         if self.expanded {
-            (320, 160)
+            (440, 172)
         } else {
-            (152 + 24 * appearance::get().wide as i32, 40)
+            (170 + 24 * appearance::get().wide as i32, 30)
         }
     }
 
@@ -72,10 +79,20 @@ impl Layout {
             expanded,
         };
         let (w, h) = layout.logical_size();
+
+        let fit = ((area.right - area.left) * 96 / w)
+            .min((area.bottom - area.top) * 96 / h)
+            .max(1);
+        layout.dpi = dpi.min(fit as u32);
         layout.origin.x = area.left + ((area.right - area.left - layout.px(w)) / 2).max(0);
-        layout.origin.y = (area.top + layout.px(8))
-            .min(area.bottom - layout.px(h))
-            .max(area.top);
+        layout.origin.y = area.top
+            + if appearance::get().style == 1 {
+                layout
+                    .px(8)
+                    .min((area.bottom - area.top - layout.px(h)).max(0))
+            } else {
+                0
+            };
         layout
     }
 
@@ -101,31 +118,9 @@ impl Layout {
         if !self.expanded {
             return Some(Action::Expand);
         }
-        let inside = |l, t, r, b| {
-            (self.px(l)..self.px(r)).contains(&x) && (self.px(t)..self.px(b)).contains(&y)
-        };
-        for (action, cy, _) in TOOLS {
-            if inside(269, cy - 15, 303, cy + 15) {
-                return Some(action);
-            }
-        }
-        if inside(20, 106, primary_end(), 142) {
-            Some(Action::Primary)
-        } else if inside(122, 106, 204, 142) {
-            Some(Action::Clear)
-        } else if inside(211, 106, 300, 142) {
-            Some(Action::Quiet)
-        } else {
-            None
-        }
-    }
-}
+        let logical = |n: i32| (n * 96 + 47) / self.dpi.max(1) as i32;
 
-fn primary_end() -> i32 {
-    if timer::current().timer == timer::Timer::Idle {
-        204
-    } else {
-        115
+        hub::hit(logical(x), logical(y))
     }
 }
 
@@ -138,6 +133,8 @@ enum Action {
     Clear,
     Quiet,
     Customize,
+    Activity(hub::Cmd),
+    Preset(u64),
 }
 
 fn expanded(hwnd: HWND) -> bool {
@@ -157,6 +154,7 @@ fn draw(hwnd: HWND, open: bool) -> bool {
         let delay =
             60_000u32.saturating_sub(u32::from(now.wSecond) * 1000 + u32::from(now.wMilliseconds));
         schedule(hwnd, true, delay);
+        motion::schedule(hwnd);
         true
     }
 }
@@ -225,23 +223,65 @@ fn mouse_down(lp: LPARAM) -> bool {
 fn schedule(hwnd: HWND, visible: bool, minute: u32) {
     unsafe {
         KillTimer(hwnd, MINUTE);
-        if let Some(delay) = timer::current().delay(timer::now(), visible, minute) {
+        // A running timer on a different tab only needs to wake for its deadline.
+        let state = timer::current();
+        let timer = if visible
+            && hub::page() != hub::Page::Timer
+            && matches!(state.timer, timer::Timer::Running(_))
+        {
+            state
+                .delay(timer::now(), false, minute)
+                .map(|delay| delay.min(minute))
+        } else {
+            state.delay(timer::now(), visible, minute)
+        };
+        if let Some(delay) = timer.into_iter().chain(hub::delay(visible)).min() {
             SetTimer(hwnd, MINUTE, delay.max(1), None);
         }
     }
 }
 fn update(hwnd: HWND, action: Action) {
+    unsafe {
+        KillTimer(hwnd, HOVER_CLOSE);
+    }
+    PREVIEW.set(false);
+    let collapsed_by_user = action == Action::Collapse && expanded(hwnd);
+    if collapsed_by_user {
+        motion::begin(hwnd, false);
+    }
+    use hub::{Cmd, Page};
+    if let Action::Activity(cmd) = action {
+        if matches!(cmd, Cmd::Add | Cmd::Edit(_))
+            && !(cmd == Cmd::Add && hub::read(|h| h.data.tasks.len() >= hub::LIMIT))
+        {
+            update(hwnd, Action::Collapse);
+            hub::run(hwnd, cmd);
+            return;
+        }
+        hub::run(hwnd, cmd);
+        HOVER.set(None);
+    } else if action != Action::Expand {
+        hub::switch(hwnd, Page::Timer);
+    }
     if action == Action::Customize {
         update(hwnd, Action::Collapse);
         settings::open(hwnd);
         return;
     }
     timer::sync(Some(action));
+    hub::tick();
     let action = match action {
-        Action::Primary | Action::Clear | Action::Quiet => Action::Expand,
+        Action::Primary
+        | Action::Clear
+        | Action::Quiet
+        | Action::Activity(_)
+        | Action::Preset(_) => Action::Expand,
         _ => action,
     };
     let open = action == Action::Expand;
+    if open && !expanded(hwnd) {
+        motion::begin(hwnd, true);
+    }
     if !open {
         HOVER.set(None);
     }
@@ -255,7 +295,9 @@ fn update(hwnd: HWND, action: Action) {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, open as isize);
             dismissal(hwnd, open);
         }
+
         if action == Action::Hide {
+            motion::reset(hwnd, false);
             schedule(hwnd, false, 0);
             KillTimer(hwnd, DISPLAY);
             ShowWindow(hwnd, SW_HIDE);
@@ -269,6 +311,13 @@ fn update(hwnd: HWND, action: Action) {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
+            if !open {
+                BLOCK_HOVER.set(collapsed_by_user && !outside(hwnd));
+                if BLOCK_HOVER.get() {
+                    track_exit(hwnd);
+                }
+            }
+            motion::schedule(hwnd);
         }
     }
 }
@@ -287,20 +336,101 @@ fn restore_tray(hwnd: HWND) {
     }
 }
 
+fn track_exit(hwnd: HWND) {
+    unsafe {
+        TrackMouseEvent(&mut TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: hwnd,
+            ..Default::default()
+        });
+    }
+}
 unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+            extras::READY => {
+                extras::complete(wp);
+                ask::refresh();
+                hub::tick();
+                if IsWindowVisible(hwnd) != 0 {
+                    draw(hwnd, expanded(hwnd));
+                } else {
+                    schedule(hwnd, false, 0);
+                }
+            }
+            WM_HOTKEY if wp == 6 => {
+                update(hwnd, Action::Activity(hub::Cmd::Switch(hub::Page::Ask)));
+                ask::open(hwnd, false);
+            }
+            WM_HOTKEY if wp == ESCAPE as usize && ask::active() => {
+                ask::cancel();
+            }
+            WM_DROPFILES => {
+                let drop = wp as *mut _;
+                let files = shelf::paths(drop);
+                windows_sys::Win32::UI::Shell::DragFinish(drop);
+                hub::receive(hwnd, files);
+                update(hwnd, Action::Expand);
+            }
+            media::CHANGED => {
+                if media::refresh() && expanded(hwnd) && hub::page() == hub::Page::Music {
+                    draw(hwnd, true);
+                }
+            }
+
+            WM_MOUSEMOVE if !expanded(hwnd) => {
+                if !BLOCK_HOVER.get() {
+                    motion::point(hwnd, Some((lp as i16 as i32, (lp >> 16) as i16 as i32)));
+                }
+                let mut track = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE | TME_HOVER,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 235,
+                };
+                TrackMouseEvent(&mut track);
+            }
+            WM_MOUSEHOVER if !expanded(hwnd) && !BLOCK_HOVER.get() && !outside(hwnd) => {
+                update(hwnd, Action::Expand);
+                PREVIEW.set(true);
+                track_exit(hwnd);
+            }
+            WM_MOUSELEAVE if !expanded(hwnd) => {
+                BLOCK_HOVER.set(false);
+                motion::point(hwnd, None);
+            }
+            WM_TIMER if wp == HOVER_CLOSE => {
+                KillTimer(hwnd, HOVER_CLOSE);
+                if PREVIEW.get() && outside(hwnd) {
+                    update(hwnd, Action::Collapse);
+                }
+            }
+            WM_TIMER if wp == motion::FRAME => motion::tick(hwnd),
+            WM_MOUSEWHEEL if expanded(hwnd) => {
+                let delta = (wp >> 16) as i16;
+                if delta != 0 {
+                    update(hwnd, hub::adjacent(if delta > 0 { -1 } else { 1 }));
+                }
+            }
             WM_MOUSEMOVE | WM_MOUSELEAVE if expanded(hwnd) => {
                 let next = if msg == WM_MOUSELEAVE {
+                    BLOCK_HOVER.set(false);
+                    if PREVIEW.get() {
+                        SetTimer(hwnd, HOVER_CLOSE, 350, None);
+                    }
                     None
                 } else {
-                    let layout = Layout {
-                        origin: POINT::default(),
-                        dpi: GetDpiForWindow(hwnd),
-                        expanded: true,
-                    };
-                    layout.click(lp as i16 as i32, (lp >> 16) as i16 as i32)
+                    KillTimer(hwnd, HOVER_CLOSE);
+                    if PREVIEW.get() {
+                        track_exit(hwnd);
+                    }
+                    if motion::moving() {
+                        return 0;
+                    }
+                    Layout::primary(true)
+                        .and_then(|layout| layout.click(lp as i16 as i32, (lp >> 16) as i16 as i32))
                 };
                 if HOVER.replace(next) != next {
                     if next.is_some() {
@@ -315,8 +445,17 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
             WM_LBUTTONUP => {
+                PREVIEW.set(false);
+                if motion::moving() && expanded(hwnd) && motion::pose().open < 0.92 {
+                    return 0;
+                }
                 if let Some(layout) = Layout::primary(expanded(hwnd)) {
-                    if let Some(action) = layout.click(lp as i16 as i32, (lp >> 16) as i16 as i32) {
+                    let mut rect = RECT::default();
+                    GetWindowRect(hwnd, &mut rect);
+                    if let Some(action) = layout.click(
+                        lp as i16 as i32 + rect.left - layout.origin.x,
+                        (lp >> 16) as i16 as i32 + rect.top - layout.origin.y,
+                    ) {
                         update(hwnd, action);
                     }
                 }
@@ -335,15 +474,17 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             ),
             WM_HOTKEY if wp == ESCAPE as usize && expanded(hwnd) => update(hwnd, Action::Collapse),
             WM_INPUT => {
-                if expanded(hwnd) && mouse_down(lp) && outside(hwnd) {
+                if expanded(hwnd) && mouse_down(lp) && outside(hwnd) && !ask::contains_pointer() {
                     update(hwnd, Action::Collapse);
                 }
                 return DefWindowProcW(hwnd, msg, wp, lp);
             }
             WM_TIMER if wp == FALLBACK && expanded(hwnd) => {
                 let down = |key: u16| GetAsyncKeyState(key as i32) < 0;
-                if down(VK_ESCAPE)
-                    || ([VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(down) && outside(hwnd))
+                if !ask::active()
+                    && (down(VK_ESCAPE)
+                        || ([VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(down)
+                            && outside(hwnd)))
                 {
                     update(hwnd, Action::Collapse);
                 }
@@ -353,6 +494,7 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_TIMER if wp == MINUTE || wp == DISPLAY => {
                 KillTimer(hwnd, wp);
                 timer::sync(None);
+                hub::tick();
                 if IsWindowVisible(hwnd) == 0 {
                     schedule(hwnd, false, 0);
                     return 0;
@@ -363,6 +505,9 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE | WM_POWERBROADCAST
             | WM_TIMECHANGE => {
+                if matches!(msg, WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED) {
+                    motion::preferences(hwnd);
+                }
                 SetTimer(hwnd, DISPLAY, 100, None);
                 return DefWindowProcW(hwnd, msg, wp, lp);
             }
@@ -388,6 +533,8 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
             WM_DESTROY => {
+                motion::reset(hwnd, false);
+                media::leave(hwnd);
                 if expanded(hwnd) {
                     dismissal(hwnd, false);
                 }
@@ -413,7 +560,7 @@ fn create() -> HWND {
         };
         RegisterClassW(&class);
         CreateWindowExW(
-            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED,
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_ACCEPTFILES,
             CLASS,
             w!("Ember"),
             WS_POPUP,
@@ -441,13 +588,21 @@ fn main() {
         let hwnd = create();
         assert!(!hwnd.is_null(), "Could not create Ember");
         timer::load();
+        hub::load();
         appearance::load();
+        motion::preferences(hwnd);
         RegisterHotKey(hwnd, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_E as u32);
+        RegisterHotKey(
+            hwnd,
+            6,
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            VK_SPACE as u32,
+        );
         update(hwnd, Action::Collapse);
         restore_tray(hwnd);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            if settings::dialog(&msg) {
+            if ask::dialog(&msg) || tasks::dialog(&msg) || settings::dialog(&msg) {
                 continue;
             }
             TranslateMessage(&msg);
