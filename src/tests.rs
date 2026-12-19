@@ -31,6 +31,21 @@ fn scaling_and_changing_primary_displays() {
                     layout.origin.y >= area.top && layout.origin.y + layout.px(h) <= area.bottom
                 );
                 assert!(layout.origin.x >= left && layout.origin.x + layout.px(w) <= area.right);
+                if !expanded {
+                    let x = layout.origin.x;
+                    assert!(layout.at_top_edge(POINT { x, y: 0 }));
+                    assert!(layout.at_top_edge(POINT {
+                        x: x + layout.px(w) - 1,
+                        y: layout.px(4) - 1
+                    }));
+                    assert!(!layout.at_top_edge(POINT { x: x - 1, y: 0 }));
+                    assert!(!layout.at_top_edge(POINT {
+                        x: x + layout.px(w),
+                        y: 0
+                    }));
+                    assert!(!layout.at_top_edge(POINT { x, y: -1 }));
+                    assert!(!layout.at_top_edge(POINT { x, y: layout.px(4) }));
+                }
                 if expanded {
                     assert_eq!(
                         layout.click(layout.px(80), layout.px(158)),
@@ -108,6 +123,7 @@ fn window_and_tray_lifecycle() {
             MA_NOACTIVATE as isize
         );
         assert!(tray::add(hwnd));
+        exercise_auto_hide(hwnd);
         settings::cycles(hwnd);
         SendMessageW(hwnd, WM_HOTKEY, 2, 0);
         assert!(expanded(hwnd));
@@ -220,6 +236,68 @@ fn window_and_tray_lifecycle() {
         println!("Highest sampled private working set after expansion: {peak} bytes");
         assert!(peak.max(scaled) < 15_000_000);
     }
+}
+
+fn exercise_auto_hide(hwnd: HWND) {
+    let layout = Layout::primary(false).unwrap();
+    let top = POINT {
+        x: layout.origin.x + layout.px(layout.logical_size().0 / 2),
+        y: 0,
+    };
+    let away = POINT {
+        x: top.x,
+        y: layout.origin.y + layout.px(200),
+    };
+    let visible = || unsafe { IsWindowVisible(hwnd) != 0 };
+
+    assert!(auto_hide::enabled());
+    auto_hide::check(hwnd, away);
+    assert!(!visible() && auto_hide::sleeping());
+    auto_hide::check(hwnd, away);
+    assert!(!visible());
+    auto_hide::check(hwnd, top);
+    assert!(visible() && !expanded(hwnd) && !auto_hide::sleeping());
+    auto_hide::check(hwnd, top);
+    assert!(visible());
+    update(hwnd, Action::Expand);
+    auto_hide::check(hwnd, away);
+    assert!(visible() && expanded(hwnd));
+
+    update(hwnd, Action::Primary);
+    update(hwnd, Action::Collapse);
+    auto_hide::check(hwnd, away);
+    assert!(visible());
+    update(hwnd, Action::Primary);
+    update(hwnd, Action::Collapse);
+    auto_hide::check(hwnd, away);
+    assert!(visible());
+    update(hwnd, Action::Clear);
+    update(hwnd, Action::Collapse);
+    auto_hide::check(hwnd, away);
+    assert!(auto_hide::sleeping());
+
+    auto_hide::toggle(hwnd);
+    auto_hide::load();
+    auto_hide::check(hwnd, away);
+    assert!(visible() && !auto_hide::enabled());
+    auto_hide::toggle(hwnd);
+    auto_hide::load();
+    auto_hide::check(hwnd, away);
+    assert!(auto_hide::sleeping());
+    std::fs::remove_file(appearance::directory().unwrap().join("auto-hide.txt")).unwrap();
+
+    timer::expire_for_test();
+    unsafe { SendMessageW(hwnd, WM_TIMER, MINUTE, 0) };
+    assert!(visible() && timer::current().alert(timer::now()));
+    auto_hide::check(hwnd, away);
+    assert!(visible());
+    timer::sync(Some(Action::Clear));
+    auto_hide::check(hwnd, away);
+    assert!(auto_hide::sleeping());
+    update(hwnd, Action::Hide);
+    auto_hide::check(hwnd, top);
+    assert!(!visible() && !auto_hide::sleeping());
+    update(hwnd, Action::Collapse);
 }
 
 fn exercise_tabs(hwnd: HWND, panel: Layout) {

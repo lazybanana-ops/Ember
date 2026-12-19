@@ -1,10 +1,16 @@
 # Ember
 
-Ember is a native Windows desktop notch built with Rust, Win32 and GDI. Its eyes blink when idle. During a focus session the compact view shows the time remaining.
+Ember is a native Windows desktop notch built with Rust, Win32 and GDI. During a focus session the compact view shows the time remaining.
 
 ## Run
 
-Open `target\release\ember.exe`. Hover to peek and move away to dismiss. Click to keep the panel open. Use the side arrows, scroll wheel or bottom dots to change pages. Hover over a dot to see its label. Click the top-right arrow to collapse, the sliders for Customize or the bottom-right icon to hide. Click the tray icon to restore Ember. Right-click the icon or the island for more options.
+Open `target\release\ember.exe`. Move the pointer to the **top center of your primary screen** to reveal Ember. Hover over the island to peek, then move away to hide it again. Click to keep the panel open. Click the top-right arrow to collapse or the sliders to customize Ember.
+
+**Auto-hide when idle** is on by default. Right-click the island or its tray icon to turn it off and keep the compact island visible. Ember remembers your choice. Running and paused timers, brief alerts and the Customize preview stay visible.
+
+Use **Hide Ember** or the bottom-right hide button to disable hover reveal until you click the tray icon or press **Ctrl+Alt+E**.
+
+Use the side arrows, scroll wheel or bottom dots to change pages. Hover over a dot to see its label.
 
 The eyes follow the pointer and smile before the panel springs open. In the dark theme, choose **Customize → Glow** to switch between animated Fire, the blue Aurora glow and Off. Fire brightens on hover and fades as the controls appear. Ember follows the Windows animation effects setting.
 
@@ -71,7 +77,7 @@ Click the sliders or choose **Customize** in the tray menu. Cycle through Classi
 
 Drop a PNG or WebP onto Customize. Adjust Zoom, Crop X/Y, Picture size and Side. WebP needs Windows decoder support. A 512 × 512 PNG works well. The maximum is 2 MiB, 1,024 pixels per side and 524,288 pixels total. Undo reverses the last change. Cancel discards the preview. Apply saves a resized copy. Remove picture or Reset mascot followed by Apply clears the copy.
 
-The standalone build keeps `timer.txt`, `activities.txt` and `look.bin` under `%LOCALAPPDATA%\Ember`. Tasks and shelf paths each hold up to 48 entries. The app does not upload these lists, clipboard items or notification history.
+The standalone build keeps `timer.txt`, `activities.txt`, `auto-hide.txt` and `look.bin` under `%LOCALAPPDATA%\Ember`. Tasks and shelf paths each hold up to 48 entries. The app does not upload these lists, clipboard items or notification history.
 
 ### Optional Windows package
 

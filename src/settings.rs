@@ -20,6 +20,9 @@ const NAME: *const u16 = w!("Ember.Customize");
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
+pub fn active() -> bool {
+    !WINDOW.get().is_null()
+}
 pub fn dialog(msg: &MSG) -> bool {
     let h = WINDOW.get();
     !h.is_null() && unsafe { IsDialogMessageW(h, msg) != 0 }

@@ -2,6 +2,7 @@
 
 mod appearance;
 mod ask;
+mod auto_hide;
 mod extras;
 mod hub;
 mod media;
@@ -112,6 +113,12 @@ impl Layout {
             }
             Some(Self::centered(info.rcWork, x, expanded))
         }
+    }
+
+    fn at_top_edge(self, point: POINT) -> bool {
+        // The primary monitor starts at y=0, even with a top taskbar or a floating island.
+        (self.origin.x..self.origin.x + self.px(self.logical_size().0)).contains(&point.x)
+            && (0..self.px(4).max(1)).contains(&point.y)
     }
 
     fn click(self, x: i32, y: i32) -> Option<Action> {
@@ -240,6 +247,31 @@ fn schedule(hwnd: HWND, visible: bool, minute: u32) {
         }
     }
 }
+
+fn hide_window(hwnd: HWND) {
+    motion::reset(hwnd, false);
+    schedule(hwnd, false, 0);
+    unsafe {
+        KillTimer(hwnd, DISPLAY);
+        ShowWindow(hwnd, SW_HIDE);
+    }
+}
+
+fn refresh(hwnd: HWND) {
+    unsafe {
+        if IsWindowVisible(hwnd) != 0 {
+            if !draw(hwnd, expanded(hwnd)) {
+                SetTimer(hwnd, DISPLAY, 500, None);
+            }
+        } else if auto_hide::sleeping() && auto_hide::busy() {
+            // Reminders may wake an idle island, but never a manually hidden one.
+            update(hwnd, Action::Collapse);
+        } else {
+            schedule(hwnd, false, 0);
+        }
+    }
+}
+
 fn update(hwnd: HWND, action: Action) {
     unsafe {
         KillTimer(hwnd, HOVER_CLOSE);
@@ -296,11 +328,9 @@ fn update(hwnd: HWND, action: Action) {
             dismissal(hwnd, open);
         }
 
+        auto_hide::stop(hwnd);
         if action == Action::Hide {
-            motion::reset(hwnd, false);
-            schedule(hwnd, false, 0);
-            KillTimer(hwnd, DISPLAY);
-            ShowWindow(hwnd, SW_HIDE);
+            hide_window(hwnd);
         } else {
             SetWindowPos(
                 hwnd,
@@ -316,6 +346,7 @@ fn update(hwnd: HWND, action: Action) {
                 if BLOCK_HOVER.get() {
                     track_exit(hwnd);
                 }
+                auto_hide::arm(hwnd);
             }
             motion::schedule(hwnd);
         }
@@ -346,6 +377,19 @@ fn track_exit(hwnd: HWND) {
         });
     }
 }
+
+fn track_hover(hwnd: HWND) {
+    unsafe {
+        TrackMouseEvent(&mut TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE | TME_HOVER,
+            hwndTrack: hwnd,
+            dwHoverTime: 235,
+            ..Default::default()
+        });
+    }
+}
+
 unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -354,11 +398,7 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 extras::complete(wp);
                 ask::refresh();
                 hub::tick();
-                if IsWindowVisible(hwnd) != 0 {
-                    draw(hwnd, expanded(hwnd));
-                } else {
-                    schedule(hwnd, false, 0);
-                }
+                refresh(hwnd);
             }
             WM_HOTKEY if wp == 6 => {
                 update(hwnd, Action::Activity(hub::Cmd::Switch(hub::Page::Ask)));
@@ -380,17 +420,11 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
 
-            WM_MOUSEMOVE if !expanded(hwnd) => {
+            WM_MOUSEMOVE if !expanded(hwnd) && IsWindowVisible(hwnd) != 0 => {
                 if !BLOCK_HOVER.get() {
                     motion::point(hwnd, Some((lp as i16 as i32, (lp >> 16) as i16 as i32)));
                 }
-                let mut track = TRACKMOUSEEVENT {
-                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE | TME_HOVER,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 235,
-                };
-                TrackMouseEvent(&mut track);
+                track_hover(hwnd);
             }
             WM_MOUSEHOVER if !expanded(hwnd) && !BLOCK_HOVER.get() && !outside(hwnd) => {
                 update(hwnd, Action::Expand);
@@ -400,7 +434,9 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_MOUSELEAVE if !expanded(hwnd) => {
                 BLOCK_HOVER.set(false);
                 motion::point(hwnd, None);
+                auto_hide::arm(hwnd);
             }
+            WM_TIMER if wp == auto_hide::TIMER => auto_hide::tick(hwnd),
             WM_TIMER if wp == HOVER_CLOSE => {
                 KillTimer(hwnd, HOVER_CLOSE);
                 if PREVIEW.get() && outside(hwnd) {
@@ -493,15 +529,12 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_TIMER if wp == RETRY_SHOW => update(hwnd, Action::Collapse),
             WM_TIMER if wp == MINUTE || wp == DISPLAY => {
                 KillTimer(hwnd, wp);
+                if wp == DISPLAY {
+                    auto_hide::display_changed();
+                }
                 timer::sync(None);
                 hub::tick();
-                if IsWindowVisible(hwnd) == 0 {
-                    schedule(hwnd, false, 0);
-                    return 0;
-                }
-                if IsWindowVisible(hwnd) != 0 && !draw(hwnd, expanded(hwnd)) {
-                    SetTimer(hwnd, DISPLAY, 500, None);
-                }
+                refresh(hwnd);
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE | WM_POWERBROADCAST
             | WM_TIMECHANGE => {
@@ -520,6 +553,7 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 };
                 match choice {
                     tray::RESTORE => update(hwnd, Action::Collapse),
+                    tray::AUTO_HIDE => auto_hide::toggle(hwnd),
                     tray::RESET => {
                         settings::reset();
                         update(hwnd, Action::Collapse);
@@ -533,6 +567,7 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
             WM_DESTROY => {
+                auto_hide::stop(hwnd);
                 motion::reset(hwnd, false);
                 media::leave(hwnd);
                 if expanded(hwnd) {
@@ -590,6 +625,7 @@ fn main() {
         timer::load();
         hub::load();
         appearance::load();
+        auto_hide::load();
         motion::preferences(hwnd);
         RegisterHotKey(hwnd, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_E as u32);
         RegisterHotKey(

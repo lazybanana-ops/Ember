@@ -52,6 +52,16 @@ pub fn remove(hwnd: HWND) {
 
 pub const RESET: u32 = 15;
 pub const CUSTOMIZE: u32 = 14;
+pub const AUTO_HIDE: u32 = 16;
+
+thread_local! {
+    static MENU_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn menu_open() -> bool {
+    MENU_OPEN.get()
+}
+
 pub fn menu(hwnd: HWND) -> u32 {
     unsafe {
         let menu = CreatePopupMenu();
@@ -71,6 +81,17 @@ pub fn menu(hwnd: HWND) -> u32 {
             RESET as usize,
             w!("Restore default layout"),
         );
+        AppendMenuW(
+            menu,
+            MF_STRING
+                | if crate::auto_hide::enabled() {
+                    MF_CHECKED
+                } else {
+                    MF_UNCHECKED
+                },
+            AUTO_HIDE as usize,
+            w!("Auto-hide when idle"),
+        );
         AppendMenuW(menu, MF_STRING, HIDE as usize, w!("Hide Ember"));
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, QUIT as usize, w!("Quit Ember"));
@@ -78,6 +99,7 @@ pub fn menu(hwnd: HWND) -> u32 {
         GetCursorPos(&mut pos);
         // Only an explicit tray menu needs foreground ownership for dismissal.
         SetForegroundWindow(hwnd);
+        MENU_OPEN.set(true);
         let choice = TrackPopupMenu(
             menu,
             TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -87,6 +109,7 @@ pub fn menu(hwnd: HWND) -> u32 {
             hwnd,
             null(),
         );
+        MENU_OPEN.set(false);
         PostMessageW(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
         choice as u32
