@@ -6,13 +6,13 @@ Ember is a native Windows desktop notch built with Rust, Win32 and GDI. During a
 
 Open `target\release\ember.exe`. Move the pointer to the **top center of your primary screen** to reveal Ember. Hover over the island to peek, then move away to hide it again. Click to keep the panel open. Click the top-right arrow to collapse or the gear to customize Ember.
 
-**Auto-hide when idle** is on by default. Right-click the island or its tray icon to turn it off and keep the compact island visible. Ember remembers your choice. Running and paused timers, brief alerts and the Customize preview stay visible.
+**Auto-hide when idle** is on by default. Right-click the island or its tray icon to turn it off and keep the compact island visible. Ember remembers your choice. Running and paused timers, brief alerts and the Settings preview stay visible.
 
 Use **Hide Ember** or the down arrow in the top row to disable hover reveal until you click the tray icon or press **Ctrl+Alt+E**.
 
 Use the top row of icons or the scroll wheel to change pages. Hover over an icon to see its label. Click the week or clock on the right to open the full calendar. Click again to go back.
 
-The kitten’s eyes follow the pointer and smile before the panel springs open. In the dark theme, choose **Customize → Glow** to switch between animated Fire, the blue Aurora glow and Off. The fire gradient brightens on hover and fades as the controls appear. Ember follows the Windows animation effects setting.
+In the dark theme, choose **Settings → Glow** to switch between Fire, Aurora and Off. The gradient brightens on hover and fades as the controls appear. Ember follows the Windows animation effects setting.
 
 | Shortcut | Action |
 | --- | --- |
@@ -71,11 +71,11 @@ Set environment variables in the process that launches Ember. Quit the old insta
 
 Ember does not store these credentials. Renew an expired access token externally and relaunch. No Google account is needed for the local tools.
 
-### Customize and storage
+### Settings and storage
 
-Click the gear or choose **Customize** in the tray menu. Cycle through Classic, Floating and Glass. Glass uses a translucent tinted surface. Change theme, accent, opacity, corners, width and mascot. The **Ember** accent adds warm orange controls. **Kitten** shows a blinking face on the compact island and the flame kitten on the timer. **Off** shows the clock. **Spirit** and **Picture** add an avatar beside the clock.
+Click the gear or choose **Settings** in the tray menu. Select a theme, accent, style, glow, opacity, corner shape and width. The island previews changes immediately. **Reset** previews the defaults. **Undo** reverses the last change. **Cancel** or Esc discards the preview, and **Apply** saves it.
 
-Drop a PNG or WebP onto Customize. Adjust Zoom, Crop X/Y, Picture size and Side. WebP needs Windows decoder support. A 512 × 512 PNG works well. The maximum is 2 MiB, 1,024 pixels per side and 524,288 pixels total. Undo reverses the last change. Cancel discards the preview. Apply saves a resized copy. Remove picture or Reset mascot followed by Apply clears the copy.
+Settings, task entry, Ask, Translate and the right-click menu use the island’s theme and accent. The compact island shows the clock, timer or alert.
 
 The standalone build keeps `timer.txt`, `activities.txt`, `auto-hide.txt` and `look.bin` under `%LOCALAPPDATA%\Ember`. Tasks and shelf paths each hold up to 48 entries. The app does not upload these lists, clipboard items or notification history.
 

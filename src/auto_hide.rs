@@ -54,14 +54,8 @@ fn save() -> io::Result<()> {
 pub fn toggle(hwnd: HWND) {
     ENABLED.set(!enabled());
     if save().is_err() {
-        unsafe {
-            MessageBoxW(
-                hwnd,
-                w!("The auto-hide setting will only apply until Ember closes."),
-                w!("Could not save Ember settings"),
-                MB_ICONWARNING,
-            );
-        }
+        hub::notify("Auto-hide applies until exit");
+        update(hwnd, Action::Collapse);
     }
     if enabled() {
         arm(hwnd);

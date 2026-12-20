@@ -8,7 +8,7 @@ struct Transition {
     small: Layout,
     large: Layout,
     panel: Surface,
-    clock: Option<Surface>,
+    clock: Surface,
 }
 thread_local! {static CACHE:RefCell<Option<Transition>>=const{RefCell::new(None)};}
 
@@ -40,11 +40,7 @@ fn ease(v: f32) -> f32 {
 impl Transition {
     fn new(small: Layout, large: Layout, now: &SYSTEMTIME) -> Option<Self> {
         let panel = snapshot(large, now)?;
-        let clock = if fire::eyes(&appearance::get()) {
-            None
-        } else {
-            Some(snapshot(small, now)?)
-        };
+        let clock = snapshot(small, now)?;
         Some(Self {
             small,
             large,
@@ -73,11 +69,9 @@ impl Transition {
             (height as f32 / scale).round() as i32,
             false,
         );
-        fire::paint(&canvas, &look, p, self.clock.is_none());
+        fire::paint(&canvas, &look, p);
         let frame = canvas.finish(factor == 2)?;
-        if let Some(clock) = &self.clock {
-            composite(&frame, clock, 0, 1. - ease(u / 0.34));
-        }
+        composite(&frame, &self.clock, 0, 1. - ease(u / 0.34));
         let reveal = ease((u - 0.71) / 0.28);
         composite(
             &frame,
@@ -147,9 +141,7 @@ mod tests {
             let pose = Pose {
                 phase: 0.06 * i as f32,
                 open,
-                gaze: (if i == 1 { -5. } else { 1. }, 0.5),
-                smile: if i < 2 { i as f32 * 0.44 } else { 1. },
-                blink: 0.,
+                hover: if i < 2 { i as f32 * 0.44 } else { 1. },
             };
             let (origin, frame) = c.frame(pose).unwrap();
             assert!((origin.x * 2 + frame.width - 1920).abs() <= 1);

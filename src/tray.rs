@@ -1,10 +1,14 @@
-use std::ptr::null;
-use windows_sys::{
-    Win32::{
-        Foundation::{HWND, POINT},
-        UI::{Shell::*, WindowsAndMessaging::*},
+use crate::{null, ui};
+use windows_sys::Win32::{
+    Foundation::{HWND, POINT},
+    UI::{Shell::*, WindowsAndMessaging::*},
+};
+use windows_sys::Win32::{
+    Graphics::Gdi::*,
+    UI::{
+        Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SELECTED},
+        HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
     },
-    w,
 };
 
 pub const EVENT: u32 = WM_APP + 1;
@@ -62,41 +66,96 @@ pub fn menu_open() -> bool {
     MENU_OPEN.get()
 }
 
+const ITEMS: [(u32, u16, &str); 6] = [
+    (RESTORE, 0xe73f, "Show and recenter Ember"),
+    (CUSTOMIZE, 0xe713, "Settings"),
+    (AUTO_HIDE, 0xe7b3, "Auto-hide when idle"),
+    (RESET, 0xe777, "Restore default layout"),
+    (HIDE, 0xe896, "Hide Ember"),
+    (QUIT, 0xe7e8, "Quit Ember"),
+];
+thread_local! {static DPI: std::cell::Cell<u32> = const{std::cell::Cell::new(96)};}
+
+pub unsafe fn menu_item(msg: u32, lp: isize) -> isize {
+    let dpi = DPI.get();
+    unsafe {
+        if msg == WM_MEASUREITEM {
+            let m = &mut *(lp as *mut MEASUREITEMSTRUCT);
+            m.itemWidth = 224 * dpi / 96;
+            m.itemHeight = if m.itemID == QUIT { 42 } else { 35 } * dpi / 96;
+        } else {
+            let m = &*(lp as *const DRAWITEMSTRUCT);
+            if let Some(&(_, icon, title)) = ITEMS.iter().find(|i| i.0 == m.itemID) {
+                ui::Canvas::draw(m.hDC, m.rcItem, dpi, |c| {
+                    let hot = m.itemState & ODS_SELECTED != 0;
+                    let y = if m.itemID == QUIT {
+                        c.line(3);
+                        7
+                    } else {
+                        0
+                    };
+                    if hot {
+                        c.shape(c.card, [4, y + 2, c.w - 8, 31], 9);
+                    }
+                    c.icon(
+                        icon,
+                        [11, y, 22, 35],
+                        15,
+                        if hot { c.accent } else { c.muted },
+                    );
+                    c.text(title, [41, y, c.w - 68, 35], 13, 500, c.fg, DT_LEFT);
+                    if m.itemID == AUTO_HIDE && crate::auto_hide::enabled() {
+                        c.icon(0xe73e, [c.w - 32, y, 22, 35], 14, c.accent);
+                    }
+                });
+            }
+        }
+    }
+    1
+}
+
 pub fn menu(hwnd: HWND) -> u32 {
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() {
             return 0;
         }
-        AppendMenuW(
-            menu,
-            MF_STRING,
-            RESTORE as usize,
-            w!("Show and recenter Ember"),
-        );
-        AppendMenuW(menu, MF_STRING, CUSTOMIZE as usize, w!("Customize..."));
-        AppendMenuW(
-            menu,
-            MF_STRING,
-            RESET as usize,
-            w!("Restore default layout"),
-        );
-        AppendMenuW(
-            menu,
-            MF_STRING
-                | if crate::auto_hide::enabled() {
-                    MF_CHECKED
-                } else {
-                    MF_UNCHECKED
-                },
-            AUTO_HIDE as usize,
-            w!("Auto-hide when idle"),
-        );
-        AppendMenuW(menu, MF_STRING, HIDE as usize, w!("Hide Ember"));
-        AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, MF_STRING, QUIT as usize, w!("Quit Ember"));
         let mut pos = POINT::default();
         GetCursorPos(&mut pos);
+        let (mut dpi, mut dy) = (96, 96);
+        GetDpiForMonitor(
+            MonitorFromPoint(pos, MONITOR_DEFAULTTONEAREST),
+            MDT_EFFECTIVE_DPI,
+            &mut dpi,
+            &mut dy,
+        );
+        DPI.set(dpi.max(96));
+        let look = crate::appearance::get();
+        let bg = if look.theme == 0 {
+            0x08090bu32
+        } else {
+            look.palette().0
+        };
+        let brush = CreateSolidBrush(bg.swap_bytes() >> 8);
+        let info = MENUINFO {
+            cbSize: size_of::<MENUINFO>() as u32,
+            fMask: MIM_BACKGROUND,
+            hbrBack: brush,
+            ..Default::default()
+        };
+        SetMenuInfo(menu, &info);
+        for (id, _, title) in ITEMS {
+            let mut name = ui::wide(title);
+            let item = MENUITEMINFOW {
+                cbSize: size_of::<MENUITEMINFOW>() as u32,
+                fMask: MIIM_ID | MIIM_FTYPE | MIIM_STRING,
+                fType: MFT_OWNERDRAW,
+                wID: id,
+                dwTypeData: name.as_mut_ptr(),
+                ..Default::default()
+            };
+            InsertMenuItemW(menu, u32::MAX, 1, &item);
+        }
         // Only an explicit tray menu needs foreground ownership for dismissal.
         SetForegroundWindow(hwnd);
         MENU_OPEN.set(true);
@@ -112,6 +171,7 @@ pub fn menu(hwnd: HWND) -> u32 {
         MENU_OPEN.set(false);
         PostMessageW(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
+        DeleteObject(brush);
         choice as u32
     }
 }

@@ -16,6 +16,7 @@ mod tasks;
 mod tests;
 mod timer;
 mod tray;
+use render::ui;
 
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
@@ -393,6 +394,9 @@ fn track_hover(hwnd: HWND) {
 unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
+            WM_MEASUREITEM | WM_DRAWITEM if wp == 0 && lp != 0 && tray::menu_open() => {
+                return tray::menu_item(msg, lp);
+            }
             WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
             extras::READY => {
                 extras::complete(wp);
@@ -422,7 +426,7 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 
             WM_MOUSEMOVE if !expanded(hwnd) && IsWindowVisible(hwnd) != 0 => {
                 if !BLOCK_HOVER.get() {
-                    motion::point(hwnd, Some((lp as i16 as i32, (lp >> 16) as i16 as i32)));
+                    motion::hover(hwnd, true);
                 }
                 track_hover(hwnd);
             }
@@ -433,7 +437,7 @@ unsafe extern "system" fn messages(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             }
             WM_MOUSELEAVE if !expanded(hwnd) => {
                 BLOCK_HOVER.set(false);
-                motion::point(hwnd, None);
+                motion::hover(hwnd, false);
                 auto_hide::arm(hwnd);
             }
             WM_TIMER if wp == auto_hide::TIMER => auto_hide::tick(hwnd),

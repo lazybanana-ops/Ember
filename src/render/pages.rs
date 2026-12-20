@@ -139,7 +139,7 @@ impl Panel<'_> {
                 }
             }
         }
-        if !matches!(h.page, Page::Timer | Page::Music) {
+        if !matches!(h.page, Page::Timer | Page::Music) && !crate::ask::active() {
             for (x, delta) in [(35, -1), (404, 1)] {
                 let hot = hover == Some(hub::adjacent(delta));
                 self.icon(
@@ -242,40 +242,32 @@ impl Panel<'_> {
             Running(end) => end.saturating_sub(now),
             Paused(ms) => ms,
         };
-        let amount = (remaining.min(state.length()) * 240 / state.length()) as i32;
+        let amount = (remaining.min(state.length()) * 358 / state.length()) as i32;
         let s = self.surface;
-        let look = crate::appearance::get();
-        if look.mode == 1 {
-            self.icon(0xe916, [40, 55, 108, 108], 54, self.muted);
-        } else if let Some(art) = look.art.as_ref().filter(|_| look.mode == 2) {
-            s.picture(&look, art, 40, 55, 108);
-        } else {
-            s.artwork(SPIRIT, 36, 50, 116, 0);
-        }
         s.text(
             &label(&time),
-            [157, 49, 151, 55],
-            (43, 350),
+            [39, 40, 225, 66],
+            (53, 300),
             self.fg,
             DT_LEFT,
         );
-        self.text(small, [293, 59, 105, 23], 14, self.fg, DT_RIGHT);
+        self.text(small, [263, 55, 135, 23], 15, self.accent, DT_RIGHT);
         s.text(
             &label(&format!("{} min focus", state.minutes())),
-            [289, 81, 109, 17],
+            [264, 79, 134, 17],
             (12, 400),
             self.muted,
             DT_RIGHT,
         );
-        s.shape(tint(self.bg, self.fg, 20), 159, 112, 240, 4, 2);
+        s.shape(tint(self.bg, self.fg, 20), 41, 112, 358, 4, 2);
         if amount > 0 {
-            s.shape(self.accent, 159, 112, amount.max(4), 4, 2);
+            s.shape(self.accent, 41, 112, amount.max(4), 4, 2);
         }
-        self.button(main, [157, 135, 68, 31], true);
-        self.button(&second, [232, 135, 78, 31], false);
+        self.button(main, [40, 134, 114, 34], true);
+        self.button(&second, [163, 134, 114, 34], false);
         self.button(
             if state.quiet { "Quiet on" } else { "Quiet off" },
-            [317, 135, 83, 31],
+            [286, 134, 114, 34],
             state.quiet,
         );
     }
@@ -854,6 +846,7 @@ pub(super) fn paint(
             Page::Calendar => panel.calendar(h, now),
             Page::Timer => panel.timer(),
             Page::Today | Page::Clipboard => panel.feed(h.page == Page::Clipboard),
+            Page::Ask if crate::ask::active() => {}
             Page::Ask => panel.ask(),
         }
         if shifted {

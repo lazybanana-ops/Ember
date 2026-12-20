@@ -134,7 +134,7 @@ fn window_and_tray_lifecycle() {
         assert_eq!(HOVER.get(), Some(Action::Customize));
         SendMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
         assert_eq!(HOVER.get(), None);
-        let start = panel.px(191) | (panel.px(150) << 16);
+        let start = panel.px(97) | (panel.px(150) << 16);
         SendMessageW(hwnd, WM_LBUTTONUP, 0, start as isize);
         assert!(matches!(timer::current().timer, timer::Timer::Running(_)));
         assert_eq!(
@@ -162,11 +162,11 @@ fn window_and_tray_lifecycle() {
         let handles = || GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
         let before = handles();
         motion::test_animate(hwnd, true);
-        motion::point(hwnd, Some((15, 8)));
+        motion::hover(hwnd, true);
         for _ in 0..7 {
             motion::test_step(hwnd);
         }
-        assert!(motion::pose().smile > 0.8 && motion::pose().gaze.0 < 0.);
+        assert!(motion::pose().hover > 0.8);
         for _ in 0..10 {
             SendMessageW(hwnd, WM_LBUTTONUP, 0, 0);
             assert!(expanded(hwnd));
@@ -212,7 +212,6 @@ fn window_and_tray_lifecycle() {
             appearance::preview(appearance::Look {
                 theme,
                 accent: theme,
-                right: 1,
                 ..Default::default()
             });
             assert!(render::show(hwnd, panel, &now));

@@ -7,9 +7,7 @@ pub const FRAME: usize = 8;
 #[derive(Clone, Copy, Default)]
 pub struct Pose {
     pub phase: f32,
-    pub gaze: (f32, f32),
-    pub smile: f32,
-    pub blink: f32,
+    pub hover: f32,
     pub open: f32,
 }
 
@@ -17,7 +15,7 @@ pub struct Pose {
 struct Motion {
     pose: Pose,
     speed: f32,
-    pointer: Option<(f32, f32)>,
+    hovered: bool,
     started: Instant,
     last: Instant,
     target: bool,
@@ -32,7 +30,7 @@ impl Motion {
         Self {
             pose: Pose::default(),
             speed: 0.,
-            pointer: None,
+            hovered: false,
             started: now,
             last: now,
             target: false,
@@ -66,29 +64,15 @@ impl Motion {
                 self.moving = false;
             }
         }
-        let keep_face = self.moving && self.target;
-        let (x, y) = self
-            .pointer
-            .unwrap_or(if keep_face { p.gaze } else { (0., 0.) });
-        let follow = 1. - (-dt * 23.).exp();
-        p.gaze.0 += (x - p.gaze.0) * follow;
-        p.gaze.1 += (y - p.gaze.1) * follow;
-        let grin = if self.pointer.is_some() || keep_face {
+        let target = if self.hovered || (self.moving && self.target) {
             1.
         } else {
             0.
         };
-        p.smile += (grin - p.smile) * (1. - (-dt * 13.).exp());
-        if (p.smile - grin).abs() < 0.004 {
-            p.smile = grin;
+        p.hover += (target - p.hover) * (1. - (-dt * 13.).exp());
+        if (p.hover - target).abs() < 0.004 {
+            p.hover = target;
         }
-        // A short eased lid closure instead of an abrupt two-frame blink.
-        let t = ((p.phase + 0.20) % 4.2) / 0.20;
-        p.blink = if t < 1. {
-            (std::f32::consts::PI * t).sin().powi(2) * (1. - p.smile)
-        } else {
-            0.
-        };
     }
 }
 thread_local! {static STATE: Cell<Motion> = Cell::new(Motion::new());}
@@ -143,30 +127,18 @@ pub fn begin(hwnd: HWND, open: bool) {
     }
     m.moving = true;
     m.target = open;
-    m.pointer = None;
+    m.hovered = false;
     m.last = Instant::now();
     STATE.set(m);
 }
 
-pub fn point(hwnd: HWND, xy: Option<(i32, i32)>) {
+pub fn hover(hwnd: HWND, hovered: bool) {
     let mut m = STATE.get();
-    if !m.enabled || m.moving {
+    if !m.enabled || m.moving || m.hovered == hovered {
         return;
     }
-    if m.pointer.is_none() && xy.is_none() {
-        return;
-    }
-    if m.pointer.is_none() {
-        m.last = Instant::now();
-    }
-    m.pointer = xy.map(|(x, y)| {
-        let mut r = RECT::default();
-        unsafe {
-            GetClientRect(hwnd, &mut r);
-        }
-        let unit = |n: i32, len: i32| (2. * n as f32 / len.max(1) as f32 - 1.).clamp(-1., 1.);
-        (unit(x, r.right) * 6., unit(y, r.bottom) * 2.4)
-    });
+    m.last = Instant::now();
+    m.hovered = hovered;
     STATE.set(m);
     schedule(hwnd);
 }
@@ -178,14 +150,12 @@ pub fn schedule(hwnd: HWND) {
         0
     } else if m.moving {
         15
-    } else if expanded(hwnd) {
+    } else if expanded(hwnd) || look.effect == 2 || look.theme != 0 {
         0
-    } else if m.pointer.is_some() || m.pose.smile > 0. || m.pose.blink > 0. {
+    } else if m.pose.hover != m.hovered as u8 as f32 {
         15
-    } else if look.effect == 0 && look.theme == 0 {
+    } else if look.effect == 0 {
         50
-    } else if look.mode == 0 {
-        ((4. - m.pose.phase % 4.2) * 1000.).max(15.) as u32
     } else {
         0
     };

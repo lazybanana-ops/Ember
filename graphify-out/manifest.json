@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797768524.7285001,
-    "seen": 1797768646.4332557,
-    "ast_hash": "48f589e2f2c8f7f561aa4d98ea1607f0",
+    "mtime": 1797780384.746842,
+    "seen": 1797780520.5283804,
+    "ast_hash": "a44e16121494ff192719ee9bb04a396f",
     "semantic_hash": ""
   },
   ".codex/hooks.json": {
@@ -48,27 +48,27 @@
     "semantic_hash": ""
   },
   "src/main.rs": {
-    "mtime": 1797768044.5336769,
-    "seen": 1797768646.4331386,
-    "ast_hash": "98f375c6637036e41bd65dcc95d39283",
+    "mtime": 1797780391.2357328,
+    "seen": 1797780520.528262,
+    "ast_hash": "875036fc18866a4315fa4e7f79aee24d",
     "semantic_hash": ""
   },
   "src/render.rs": {
-    "mtime": 1797768530.3282835,
-    "seen": 1797768646.4331563,
-    "ast_hash": "10a6d35cd95026c860005b26563f2fe0",
+    "mtime": 1797780391.2954164,
+    "seen": 1797780520.5282788,
+    "ast_hash": "24250982e8e5e74b16ad5a06e1adb7de",
     "semantic_hash": ""
   },
   "src/tests.rs": {
-    "mtime": 1797768515.6211061,
-    "seen": 1797768646.4332008,
-    "ast_hash": "ffbbae0e05bcf89d77031f168f3a3d1e",
+    "mtime": 1797780157.6076796,
+    "seen": 1797780520.5283232,
+    "ast_hash": "8d829f2c23482ddc25590c2cf471cbaf",
     "semantic_hash": ""
   },
   "src/tray.rs": {
-    "mtime": 1797679596.257943,
-    "seen": 1797679840.2962115,
-    "ast_hash": "e50f570be8d7ccc8f8f5b1077837773e",
+    "mtime": 1797780391.475847,
+    "seen": 1797780520.5283341,
+    "ast_hash": "f85b8776b61df55f015a67a04173eb74",
     "semantic_hash": ""
   },
   "src/timer.rs": {
@@ -84,15 +84,15 @@
     "semantic_hash": ""
   },
   "src/appearance.rs": {
-    "mtime": 1797768530.4607015,
-    "seen": 1797768646.433109,
-    "ast_hash": "ea6b37bf5bc7a504813a166ece5c0025",
+    "mtime": 1797769411.0578907,
+    "seen": 1797769589.1367567,
+    "ast_hash": "a4435e0a124be61f8e8a5aadc917a771",
     "semantic_hash": ""
   },
   "src/settings.rs": {
-    "mtime": 1797768530.5388014,
-    "seen": 1797768646.4331837,
-    "ast_hash": "2abd9747ba6e8960f04e78f98f938c82",
+    "mtime": 1797780391.40994,
+    "seen": 1797780520.5283053,
+    "ast_hash": "aaa8b753ad77c351a753de6992000153",
     "semantic_hash": ""
   },
   "PHASE_3.md": {
@@ -101,16 +101,10 @@
     "ast_hash": "809af7486b7d77b59ef541fcf1d0dbf2",
     "semantic_hash": ""
   },
-  "assets/ember-spirit.png": {
-    "mtime": 1797768004.9155307,
-    "seen": 1797768646.433261,
-    "ast_hash": "888ab1fc35dd2a063e7c506c49f29305",
-    "semantic_hash": ""
-  },
   "src/hub.rs": {
-    "mtime": 1797768578.1534655,
-    "seen": 1797768646.4331334,
-    "ast_hash": "0ed8ad15c5caa6a5dc1038ff45ec5683",
+    "mtime": 1797780391.1906583,
+    "seen": 1797780520.5282567,
+    "ast_hash": "5c534976554a531e9f7ef79693e2f165",
     "semantic_hash": ""
   },
   "src/media.rs": {
@@ -120,9 +114,9 @@
     "semantic_hash": ""
   },
   "src/render/pages.rs": {
-    "mtime": 1797768568.5707285,
-    "seen": 1797768646.4331658,
-    "ast_hash": "fb5aefcca5398b41ead87cfccfe2a03d",
+    "mtime": 1797780391.371831,
+    "seen": 1797780520.5282886,
+    "ast_hash": "771dbb7f90726b9b4fb5ad6b41fdd324",
     "semantic_hash": ""
   },
   "src/shelf.rs": {
@@ -132,21 +126,21 @@
     "semantic_hash": ""
   },
   "src/tasks.rs": {
-    "mtime": 1797506533.6764379,
-    "seen": 1797509340.6754837,
-    "ast_hash": "e2e339e7f5361f0c0f70695a8bf9b805",
+    "mtime": 1797780391.432799,
+    "seen": 1797780520.5283175,
+    "ast_hash": "b46312533bb38e1fa4bad6b9b1ae95ab",
     "semantic_hash": ""
   },
   "scripts/Stage-Package.ps1": {
-    "mtime": 1797509155.734721,
-    "seen": 1797509340.6754215,
-    "ast_hash": "ce95c846b5afa60b40b6cd4f44097757",
+    "mtime": 1797780340.5787375,
+    "seen": 1797780520.5282247,
+    "ast_hash": "d8b6a286a235d2502e2f2dc820724fc7",
     "semantic_hash": ""
   },
   "src/ask.rs": {
-    "mtime": 1797768474.4335306,
-    "seen": 1797768646.4331145,
-    "ast_hash": "1d190f691fd1e62a95480296ba762350",
+    "mtime": 1797780391.1013765,
+    "seen": 1797780520.5282385,
+    "ast_hash": "39f83448aa6230ad50cacc7642561d04",
     "semantic_hash": ""
   },
   "src/extras.rs": {
@@ -168,27 +162,39 @@
     "semantic_hash": ""
   },
   "src/motion.rs": {
-    "mtime": 1797571045.060274,
-    "seen": 1797571066.6502326,
-    "ast_hash": "074e967260247cc7d5b159d8d3a5fc4c",
+    "mtime": 1797780391.256979,
+    "seen": 1797780520.5282736,
+    "ast_hash": "7c6a90ac3b5eb570ef66152186982d81",
     "semantic_hash": ""
   },
   "src/render/fire.rs": {
-    "mtime": 1797768530.346275,
-    "seen": 1797768646.433161,
-    "ast_hash": "e08515518f9e025e7cd1758d6144fcc7",
+    "mtime": 1797779794.2304397,
+    "seen": 1797780520.5282836,
+    "ast_hash": "b5b0fd2bea1c29bbbb8580d3e815f2c3",
     "semantic_hash": ""
   },
   "src/render/transition.rs": {
-    "mtime": 1797571045.1032915,
-    "seen": 1797571066.6502528,
-    "ast_hash": "422acd704dd634e79e012dd954facc3c",
+    "mtime": 1797779795.7895944,
+    "seen": 1797780520.5282936,
+    "ast_hash": "5a82a4edde90a11cc20b6520bd48d689",
     "semantic_hash": ""
   },
   "src/auto_hide.rs": {
-    "mtime": 1797679799.8267758,
-    "seen": 1797679840.2961285,
-    "ast_hash": "aa9689e18d1b45ec501cb847fba35b9c",
+    "mtime": 1797780391.20332,
+    "seen": 1797780520.528245,
+    "ast_hash": "879fd5eae97305a69c495073226c3418",
+    "semantic_hash": ""
+  },
+  "src/ui.rs": {
+    "mtime": 1797780391.136005,
+    "seen": 1797780520.5283396,
+    "ast_hash": "b0caa73469212063f71051958bcd93b2",
+    "semantic_hash": ""
+  },
+  "assets/ember-island.png": {
+    "mtime": 1797780437.2462056,
+    "seen": 1797780520.528386,
+    "ast_hash": "1596ee943afb7019d72d2277d8653db6",
     "semantic_hash": ""
   }
 }

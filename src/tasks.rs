@@ -6,13 +6,14 @@ use crate::{
 use std::cell::Cell;
 use windows_sys::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
-    Graphics::Gdi::{COLOR_BTNFACE, DEFAULT_GUI_FONT, GetStockObject},
+    Graphics::Gdi::DT_LEFT,
     System::Time::*,
 };
 const CLASS_NAME: *const u16 = w!("Ember.Task");
 thread_local! {
  static EDITOR:Cell<HWND>=const{Cell::new(null_mut())};
  static ISLAND:Cell<HWND>=const{Cell::new(null_mut())};
+ static ERROR:Cell<&'static str>=const{Cell::new("")};
  static INDEX:Cell<Option<usize>>=const{Cell::new(None)};
 }
 const EPOCH: u64 = 11644473600000;
@@ -82,12 +83,15 @@ fn finish(h: HWND, save: bool) {
         let title = text(h, 10);
         let Some(due) = parse(&text(h, 11)) else {
             unsafe {
-                SetDlgItemTextW(h, 12, w!("Use YYYY-MM-DD HH:MM or leave it blank."));
+                ERROR.set("Use YYYY-MM-DD HH:MM or leave the reminder blank.");
+                ui::repaint(h);
                 SetFocus(GetDlgItem(h, 11));
             }
             return;
         };
         if title.is_empty() {
+            ERROR.set("Enter a task title.");
+            ui::repaint(h);
             unsafe {
                 SetFocus(GetDlgItem(h, 10));
             }
@@ -118,157 +122,126 @@ fn finish(h: HWND, save: bool) {
 }
 pub fn dialog(msg: &MSG) -> bool {
     let h = EDITOR.get();
-    if h.is_null() {
+    if !ui::owns(h, msg) {
         return false;
     }
     if msg.message == WM_KEYDOWN
         && (msg.wParam == VK_RETURN as usize || msg.wParam == VK_ESCAPE as usize)
     {
-        finish(h, msg.wParam == VK_RETURN as usize);
+        finish(
+            h,
+            msg.wParam == VK_RETURN as usize
+                && !matches!(unsafe { GetDlgCtrlID(GetFocus()) }, 2 | ui::CLOSE),
+        );
         return true;
     }
     unsafe { IsDialogMessageW(h, msg) != 0 }
 }
 unsafe extern "system" fn messages(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(result) = ui::handle(h, msg, wp, lp, |c| paint(h, c)) {
+        return result;
+    }
     match msg {
+        WM_LBUTTONDOWN
+            if ui::focus_field(h, lp, 10, TITLE) || ui::focus_field(h, lp, 11, REMINDER) => {}
         WM_COMMAND if wp == 1 || wp == 2 => finish(h, wp == 1),
+        WM_COMMAND if wp >> 16 == 0x300 && !ERROR.get().is_empty() => {
+            ERROR.set("");
+            ui::repaint(h);
+        }
         WM_CLOSE => finish(h, false),
-        WM_DESTROY => EDITOR.set(null_mut()),
+        WM_DESTROY => {
+            EDITOR.set(null_mut());
+            ISLAND.set(null_mut());
+        }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
     0
 }
-pub fn open(island: HWND, index: Option<usize>, item: Option<Task>) {
-    unsafe {
-        let existing = EDITOR.get();
-        if !existing.is_null() {
-            SetForegroundWindow(existing);
-            return;
-        }
-        let Some(layout) = Layout::primary(false) else {
-            return;
-        };
-        let px = |v| layout.px(v);
-        let instance = GetModuleHandleW(null());
-        RegisterClassW(&WNDCLASSW {
-            hInstance: instance,
-            lpszClassName: CLASS_NAME,
-            lpfnWndProc: Some(messages),
-            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            hbrBackground: (COLOR_BTNFACE + 1) as _,
-            ..Default::default()
-        });
-        let style = WS_CAPTION | WS_SYSMENU | WS_POPUP;
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: px(364),
-            bottom: px(204),
-        };
-        AdjustWindowRectExForDpi(&mut rect, style, 0, 0, layout.dpi);
-        let h = CreateWindowExW(
-            0,
-            CLASS_NAME,
-            if item.is_some() {
-                w!("Edit task")
-            } else {
-                w!("New task")
-            },
-            style,
-            layout.origin.x + px(layout.logical_size().0 / 2) - px(182),
-            layout.origin.y + px(54),
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            null_mut(),
-            null_mut(),
-            instance,
-            null(),
-        );
-        if h.is_null() {
-            return;
-        }
-        EnableWindow(island, 0);
-        EDITOR.set(h);
-        ISLAND.set(island);
-        INDEX.set(index);
-        let add = |id: i32, class, caption: &str, x, y, width, height, extra| {
-            let title: Vec<u16> = caption.encode_utf16().chain([0]).collect();
-            let child = CreateWindowExW(
-                if id == 10 || id == 11 {
-                    WS_EX_CLIENTEDGE
-                } else {
-                    0
-                },
-                class,
-                title.as_ptr(),
-                WS_VISIBLE | WS_CHILD | extra,
-                px(x),
-                px(y),
-                px(width),
-                px(height),
-                h,
-                id as _,
-                instance,
-                null(),
-            );
-            SendMessageW(
-                child,
-                WM_SETFONT,
-                GetStockObject(DEFAULT_GUI_FONT) as usize,
-                1,
-            );
-            child
-        };
-        let field = WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32;
-        add(13, w!("STATIC"), "Task", 16, 12, 330, 19, 0);
-        let title = add(
-            10,
-            w!("EDIT"),
-            item.as_ref().map_or("", |t| t.title.as_str()),
-            16,
-            33,
-            332,
-            26,
-            field,
-        );
-        SendMessageW(title, 0x00c5, 120, 0); // EM_SETLIMITTEXT
-        add(
-            14,
-            w!("STATIC"),
-            "Reminder in local time (optional)",
-            16,
-            70,
-            332,
-            20,
-            0,
-        );
-        let due = item.map(|t| display(t.due)).unwrap_or_default();
-        add(11, w!("EDIT"), &due, 16, 92, 332, 26, field);
-        add(
-            12,
-            w!("STATIC"),
+const TITLE: [i32; 4] = [22, 82, 376, 38];
+const REMINDER: [i32; 4] = [22, 157, 376, 38];
+fn paint(h: HWND, c: &ui::Canvas) {
+    c.header(
+        0xe9d5,
+        if INDEX.get().is_some() {
+            "Edit task"
+        } else {
+            "New task"
+        },
+    );
+    c.text("Title", [23, 56, 370, 21], 13, 600, c.fg, DT_LEFT);
+    c.field(h, 10, TITLE);
+    c.text("Reminder", [23, 131, 90, 21], 13, 600, c.fg, DT_LEFT);
+    c.text(
+        "Optional · local time",
+        [98, 131, 290, 21],
+        12,
+        400,
+        c.muted,
+        DT_LEFT,
+    );
+    c.field(h, 11, REMINDER);
+    if ERROR.get().is_empty() {
+        c.text(
             &format!("Example   {}", display(timer::now() + 3600000)),
-            16,
-            124,
-            332,
-            21,
-            0,
+            [23, 200, 374, 21],
+            12,
+            400,
+            c.muted,
+            DT_LEFT,
         );
-        add(2, w!("BUTTON"), "Cancel", 155, 159, 90, 31, WS_TABSTOP);
-        add(
-            1,
-            w!("BUTTON"),
-            "Save",
-            254,
-            159,
-            94,
-            31,
-            WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
-        );
-        ShowWindow(h, SW_SHOW);
-        SetForegroundWindow(h);
-        SetFocus(title);
+    } else {
+        c.text(ERROR.get(), [23, 200, 374, 21], 12, 500, c.accent, DT_LEFT);
     }
+    c.line(231);
+}
+pub fn open(island: HWND, index: Option<usize>, item: Option<Task>) {
+    if !EDITOR.get().is_null() {
+        unsafe {
+            SetForegroundWindow(EDITOR.get());
+        }
+        return;
+    }
+    let editing = item.is_some();
+    let Some(win) = ui::Window::new(
+        CLASS_NAME,
+        Some(messages),
+        if editing { "Edit task" } else { "New task" },
+        null_mut(),
+        420,
+        302,
+    ) else {
+        return;
+    };
+    unsafe {
+        EnableWindow(island, 0);
+    }
+    EDITOR.set(win.h);
+    ISLAND.set(island);
+    INDEX.set(index);
+    ERROR.set("");
+    win.edit(
+        10,
+        item.as_ref().map_or("", |t| &t.title),
+        TITLE,
+        120,
+        false,
+    );
+    win.edit(
+        11,
+        &item.map(|t| display(t.due)).unwrap_or_default(),
+        REMINDER,
+        32,
+        false,
+    );
+    win.button(2, "Cancel", [194, 248, 92, 34]);
+    win.button(
+        1,
+        if editing { "Save" } else { "Add task" },
+        [294, 248, 104, 34],
+    );
+    win.button(ui::CLOSE, "Close", [370, 15, 28, 28]);
+    win.show(10);
 }
 #[test]
 fn local_reminder_round_trip() {

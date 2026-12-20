@@ -7,13 +7,46 @@ thread_local! {
  static EDITOR:Cell<HWND>=const{Cell::new(null_mut())};
  static OWNER:Cell<HWND>=const{Cell::new(null_mut())};
  static TRANSLATE:Cell<bool>=const{Cell::new(false)};
- static FONT:Cell<HFONT>=const{Cell::new(null_mut())};
+ static HINT:std::cell::RefCell<String>=const{std::cell::RefCell::new(String::new())};
  static RATE:std::cell::RefCell<String>=const{std::cell::RefCell::new(String::new())};
 }
 fn get(h: HWND, id: i32) -> String {
     let mut s = [0; 1025];
     let len = unsafe { GetDlgItemTextW(h, id, s.as_mut_ptr(), 1025) };
     String::from_utf16_lossy(&s[..len as usize]).trim().into()
+}
+const INPUT: [i32; 4] = [6, 39, 366, 59];
+const LANGUAGE: [i32; 4] = [89, 2, 126, 31];
+fn paint(h: HWND, c: &ui::Canvas) {
+    if TRANSLATE.get() {
+        c.text("Translate to", [6, 2, 80, 31], 13, 600, c.fg, DT_LEFT);
+        c.field(h, 5, LANGUAGE);
+    } else {
+        c.icon(0xe8bd, [5, 2, 22, 31], 16, c.accent);
+        c.text("Ask Ember", [34, 2, 164, 31], 16, 600, c.fg, DT_LEFT);
+    }
+    c.field(h, 3, INPUT);
+    let hint = HINT.with_borrow(Clone::clone);
+    c.text(
+        &hint,
+        [8, 101, 264, 32],
+        12,
+        400,
+        if hint == HELP || hint == DETECT {
+            c.muted
+        } else {
+            c.accent
+        },
+        DT_LEFT,
+    );
+}
+const HELP: &str = "Try (3+2)*4 = or 100 USD to EUR =";
+const DETECT: &str = "Source language detected automatically.";
+fn hint(h: HWND, s: &str) {
+    unsafe {
+        HINT.replace(s.into());
+        InvalidateRect(h, null(), 0);
+    }
 }
 fn mode(h: HWND, translate: bool) {
     TRANSLATE.set(translate);
@@ -22,18 +55,9 @@ fn mode(h: HWND, translate: bool) {
         SetWindowTextW(
             h,
             if translate {
-                w!("Translate with Gemini")
+                w!("Translate")
             } else {
                 w!("Ask Ember")
-            },
-        );
-        SetDlgItemTextW(
-            h,
-            4,
-            if translate {
-                w!("Translate to")
-            } else {
-                w!("Ask or calculate")
             },
         );
         ShowWindow(GetDlgItem(h, 5), if translate { SW_SHOW } else { SW_HIDE });
@@ -41,21 +65,23 @@ fn mode(h: HWND, translate: bool) {
             h,
             6,
             if translate {
-                w!("Tab  ·  Ask")
+                w!("Ask  ·  Tab")
             } else {
-                w!("Tab  ·  Translate")
+                w!("Translate  ·  Tab")
             },
         );
         SetDlgItemTextW(
             h,
-            7,
+            1,
             if translate {
-                w!("Gemini detects the source language.")
+                w!("Translate")
             } else {
-                w!("Gemini   ·   (3+2)*4 =   ·   100 USD to EUR =")
+                w!("Send")
             },
         );
+        hint(h, if translate { DETECT } else { HELP });
         SetFocus(GetDlgItem(h, 3));
+        ui::repaint(h);
     }
 }
 fn finish(h: HWND, send: bool) {
@@ -68,6 +94,18 @@ fn finish(h: HWND, send: bool) {
     };
     let already_requested = lang.is_empty() && RATE.with_borrow(|q| !q.is_empty() && *q == input);
     if send && (input.is_empty() || TRANSLATE.get() && lang.is_empty()) {
+        let missing_lang = TRANSLATE.get() && lang.is_empty();
+        hint(
+            h,
+            if missing_lang {
+                "Enter a target language."
+            } else {
+                "Enter a question or text first."
+            },
+        );
+        unsafe {
+            SetFocus(GetDlgItem(h, if missing_lang { 5 } else { 3 }));
+        }
         return;
     }
     unsafe {
@@ -81,7 +119,7 @@ fn finish(h: HWND, send: bool) {
 }
 pub fn dialog(msg: &MSG) -> bool {
     let h = EDITOR.get();
-    if h.is_null() {
+    if !ui::owns(h, msg) {
         return false;
     }
     if msg.message == WM_KEYDOWN {
@@ -95,7 +133,14 @@ pub fn dialog(msg: &MSG) -> bool {
                 return true;
             }
             VK_RETURN if unsafe { GetKeyState(VK_SHIFT as i32) } >= 0 => {
-                finish(h, true);
+                match unsafe { GetDlgCtrlID(GetFocus()) } {
+                    ui::CLOSE => finish(h, false),
+                    6 => mode(h, !TRANSLATE.get()),
+                    5 => unsafe {
+                        SetFocus(GetDlgItem(h, 3));
+                    },
+                    _ => finish(h, true),
+                }
                 return true;
             }
             _ => {}
@@ -104,30 +149,10 @@ pub fn dialog(msg: &MSG) -> bool {
     false
 }
 unsafe extern "system" fn messages(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(result) = ui::handle(h, msg, wp, lp, |c| paint(h, c)) {
+        return result;
+    }
     match msg {
-        WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => unsafe {
-            let (bg, fg, card, accent) = appearance::get().palette();
-            let dc = wp as HDC;
-            let id = GetDlgCtrlID(lp as HWND);
-            let fill = if msg == WM_CTLCOLOREDIT || id == 6 {
-                card
-            } else if id == 1 {
-                accent
-            } else {
-                bg
-            };
-            let ink = if id == 1 {
-                bg
-            } else if id == 7 {
-                accent
-            } else {
-                fg
-            };
-            SetTextColor(dc, ink.swap_bytes() >> 8);
-            SetBkColor(dc, fill.swap_bytes() >> 8);
-            SetDCBrushColor(dc, fill.swap_bytes() >> 8);
-            return GetStockObject(DC_BRUSH) as isize;
-        },
         WM_TIMER if wp == 1 => unsafe {
             KillTimer(h, 1);
             let q = get(h, 3);
@@ -136,12 +161,16 @@ unsafe extern "system" fn messages(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     SetTimer(h, 1, 350, None);
                 } else {
                     RATE.replace(q.clone());
-                    SetDlgItemTextW(h, 7, w!("Checking rate…"));
+                    hint(h, "Checking rate…");
                     extras::submit(OWNER.get(), q, String::new());
                 }
             }
         },
+        WM_LBUTTONDOWN
+            if ui::focus_field(h, lp, 3, INPUT)
+                || (TRANSLATE.get() && ui::focus_field(h, lp, 5, LANGUAGE)) => {}
         WM_COMMAND if wp == 1 => finish(h, true),
+        WM_COMMAND if wp >> 16 == 0x300 && TRANSLATE.get() => hint(h, DETECT),
         WM_COMMAND if wp == 6 => mode(h, !TRANSLATE.get()),
         WM_COMMAND if wp & 65535 == 3 && wp >> 16 == 0x0300 && !TRANSLATE.get() => {
             let q = get(h, 3);
@@ -150,27 +179,21 @@ unsafe extern "system" fn messages(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             }
             if q.ends_with('=') && !q.chars().any(|c| c.is_ascii_alphabetic()) {
                 let result = services::math(&q).unwrap_or_else(|s| s);
-                let wide: Vec<u16> = result.encode_utf16().chain([0]).collect();
-                unsafe {
-                    SetDlgItemTextW(h, 7, wide.as_ptr());
-                }
+                hint(h, &result);
             } else if q.ends_with('=') {
                 unsafe {
                     SetTimer(h, 1, 400, None);
                 }
             } else {
-                unsafe {
-                    SetDlgItemTextW(h, 7, w!("Gemini   ·   (3+2)*4 =   ·   100 USD to EUR ="));
-                }
+                hint(h, HELP);
             }
         }
         WM_CLOSE => finish(h, false),
         WM_DESTROY => {
             EDITOR.set(null_mut());
             RATE.take();
-            unsafe {
-                DeleteObject(FONT.replace(null_mut()));
-            }
+            HINT.take();
+            OWNER.set(null_mut());
         }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
@@ -186,10 +209,7 @@ pub fn refresh() {
                 e.status.clone()
             }
         });
-        let text: Vec<u16> = line.encode_utf16().chain([0]).collect();
-        unsafe {
-            SetDlgItemTextW(h, 7, text.as_ptr());
-        }
+        hint(h, &line);
     }
 }
 pub fn contains_pointer() -> bool {
@@ -204,112 +224,27 @@ pub fn contains_pointer() -> bool {
     }
 }
 pub fn open(hwnd: HWND, translate: bool) {
-    unsafe {
-        if !EDITOR.get().is_null() {
+    if active() {
+        unsafe {
             SetForegroundWindow(EDITOR.get());
-            return;
         }
-        let Some(layout) = Layout::primary(true) else {
-            return;
-        };
-        let px = |v| layout.px(v);
-        let instance = GetModuleHandleW(null());
-        RegisterClassW(&WNDCLASSW {
-            hInstance: instance,
-            lpszClassName: CLASS_NAME,
-            lpfnWndProc: Some(messages),
-            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            hbrBackground: GetStockObject(if appearance::get().theme == 1 {
-                WHITE_BRUSH
-            } else {
-                BLACK_BRUSH
-            }),
-            ..Default::default()
-        });
-        let h = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-            CLASS_NAME,
-            w!("Ask Ember"),
-            WS_POPUP | WS_CLIPCHILDREN,
-            layout.origin.x + px(52),
-            layout.origin.y + px(44 + crate::hub::BODY_OFFSET),
-            px(336),
-            px(106),
-            hwnd,
-            null_mut(),
-            instance,
-            null(),
-        );
-        if h.is_null() {
-            return;
-        }
-        EDITOR.set(h);
-        OWNER.set(hwnd);
-        FONT.set(CreateFontW(
-            -px(13),
-            0,
-            0,
-            0,
-            500,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET as u32,
-            0,
-            0,
-            ANTIALIASED_QUALITY as u32,
-            0,
-            w!("Segoe UI"),
-        ));
-        let control = |id: i32, class, caption, x, y, width, height, flags| {
-            let child = CreateWindowExW(
-                0,
-                class,
-                caption,
-                WS_CHILD | WS_VISIBLE | flags,
-                px(x),
-                px(y),
-                px(width),
-                px(height),
-                h,
-                id as _,
-                instance,
-                null(),
-            );
-            SendMessageW(child, WM_SETFONT, FONT.get() as usize, 1);
-            child
-        };
-        control(4, w!("STATIC"), w!(""), 3, 4, 108, 21, 0);
-        control(
-            5,
-            w!("EDIT"),
-            w!("English"),
-            79,
-            2,
-            116,
-            20,
-            ES_AUTOHSCROLL as u32,
-        );
-        let button = 0x0100 | 0x0200 | 1; // SS_NOTIFY | SS_CENTERIMAGE | SS_CENTER
-        control(6, w!("STATIC"), w!(""), 204, 0, 130, 23, button);
-        let edit = control(
-            3,
-            w!("EDIT"),
-            w!(""),
-            2,
-            27,
-            332,
-            49,
-            ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32,
-        );
-        SendMessageW(edit, 0x00c5, 800, 0);
-        control(7, w!("STATIC"), w!(""), 3, 81, 260, 23, 0x0200);
-        control(1, w!("STATIC"), w!("Send"), 266, 81, 68, 23, button);
-        mode(h, translate);
-        ShowWindow(h, SW_SHOW);
-        SetForegroundWindow(h);
-        SetFocus(edit);
+        mode(EDITOR.get(), translate);
+        return;
     }
+    let Some(win) = ui::Window::new(CLASS_NAME, Some(messages), "Ask Ember", hwnd, 378, 138) else {
+        return;
+    };
+    EDITOR.set(win.h);
+    OWNER.set(hwnd);
+    win.edit(5, "English", LANGUAGE, 64, false);
+    win.edit(3, "", INPUT, 800, true);
+    win.button(6, "Translate  ·  Tab", [224, 3, 113, 29]);
+    win.button(1, "Send", [277, 104, 95, 30]);
+    win.button(ui::CLOSE, "Close", [344, 3, 28, 28]);
+
+    mode(win.h, translate);
+    draw(hwnd, true);
+    win.show(3);
 }
 pub fn active() -> bool {
     !EDITOR.get().is_null()
@@ -332,7 +267,7 @@ pub fn test_math(hwnd: HWND) {
         mode(h, false);
         // A multiline edit emits EN_CHANGE for typing, not for WM_SETTEXT.
         SendMessageW(GetDlgItem(h, 3), 0x00c2, 1, w!("(3+2)*4 =") as isize);
-        assert_eq!(get(h, 7), "20");
+        assert_eq!(HINT.with_borrow(Clone::clone), "20");
         finish(h, true);
         assert!(!active());
         assert_eq!(extras::read(|e| e.answer.clone()), "20");

@@ -4,8 +4,9 @@ use crate::Layout;
 mod fire;
 mod pages;
 pub(crate) const ART_SIDE: usize = 224;
-const SPIRIT: &[u8; ART_SIDE * ART_SIDE * 4] = include_bytes!("../assets/ember-spirit.bgra");
 mod transition;
+#[path = "ui.rs"]
+pub(crate) mod ui;
 use std::ptr::{null, null_mut};
 pub use transition::{prepare_transition, release_transition, transition};
 use windows_sys::{
@@ -204,11 +205,7 @@ impl Surface {
         let t = timer::now();
         let (_, fg, _, accent) = look.palette();
         let notice = crate::hub::read(|h| h.notice().map(label));
-        let face = fire::eyes(look);
-        fire::paint(self, look, crate::motion::pose(), face);
-        if face {
-            return;
-        }
+        fire::paint(self, look, crate::motion::pose());
         let value = if state.alert(t) {
             label("Time is up")
         } else if let Some(msg) = notice {
@@ -222,11 +219,7 @@ impl Surface {
         } else {
             time.to_vec()
         };
-        let mut bounds = [15, 0, w - 30, 29];
-        if look.mode >= 2 {
-            self.avatar(look, if look.right == 1 { w - 49 } else { 19 }, 0);
-            bounds = [if look.right == 1 { 14 } else { 48 }, 0, w - 62, 29];
-        }
+        let bounds = [15, 0, w - 30, 29];
         self.text(
             &value,
             bounds,
@@ -234,58 +227,6 @@ impl Surface {
             if state.alert(t) { accent } else { fg },
             DT_CENTER,
         );
-    }
-
-    fn avatar(&self, look: &crate::appearance::Look, x: i32, y: i32) {
-        if look.mode == 1 {
-            return;
-        }
-        let Some(a) = look.art.as_ref().filter(|_| look.mode == 2) else {
-            return self.mascot(x, y);
-        };
-        let side = [30, 24, 18][look.size as usize];
-        self.picture(look, a, x + (30 - side) / 2, y + (30 - side) / 2, side);
-    }
-    fn picture(
-        &self,
-        look: &crate::appearance::Look,
-        a: &crate::appearance::Art,
-        x: i32,
-        y: i32,
-        side: i32,
-    ) {
-        let n = self.px(side) as usize;
-        let x0 = self.px(x) as usize;
-        let y0 = self.px(y) as usize;
-        if x0 + n > self.width as usize || y0 + n > self.height as usize {
-            return;
-        }
-        let crop = (a.w.min(a.h) * 2 / (2 + look.zoom as usize)).max(1);
-        let start = |len: usize, pos: u8| [(len - crop) / 2, 0, len - crop][pos as usize];
-        let (sx, sy) = (start(a.w, look.x), start(a.h, look.y));
-        unsafe {
-            GdiFlush();
-            let dest =
-                std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize);
-            for row in 0..n {
-                for col in 0..n {
-                    let src = 4 * ((sy + row * crop / n) * a.w + sx + col * crop / n);
-                    let pixel = &mut dest[(row + y0) * self.width as usize + x0 + col];
-                    let alpha = a.pixels[src + 3] as u32;
-                    let mut rgb = 0;
-                    for c in 0..3 {
-                        let channel = (*pixel >> (8 * c)) & 255;
-                        rgb |= ((a.pixels[src + c] as u32 * alpha + channel * (255 - alpha) + 127)
-                            / 255)
-                            << (8 * c);
-                    }
-                    *pixel = if rgb == CLEAR { rgb + 1 } else { rgb };
-                }
-            }
-        }
-    }
-    fn mascot(&self, x: i32, y: i32) {
-        self.artwork(SPIRIT, x, y, 30, 0);
     }
 
     fn artwork(&self, art: &[u8], x: i32, y: i32, side: i32, radius: i32) {
@@ -516,28 +457,34 @@ fn blend(samples: [u32; 4]) -> u32 {
     ((a / 4) << 24) | ((r / 4) << 16) | ((g / 4) << 8) | (b / 4)
 }
 
-pub fn tray_icon() -> Option<HICON> {
-    // Supply Windows with premultiplied alpha right through the flame's fine edge.
-    let image = Surface::new(32, 32, 1.)?;
+fn island_mark(side: i32) -> Option<Surface> {
+    let canvas = Surface::new(side * 2, side * 2, side as f32 / 16.)?;
+    canvas.shape(0x404049, 1, 5, 30, 22, 11);
+    canvas.shape(0x101014, 2, 6, 28, 20, 10);
     unsafe {
         GdiFlush();
-        for y in 0..32 {
-            for x in 0..32 {
-                let mut sum = [0u32; 4];
-                for dy in 0..7 {
-                    for dx in 0..7 {
-                        let i = ((7 * y + dy) * ART_SIDE + 7 * x + dx) * 4;
-                        let a = SPIRIT[i + 3] as u32;
-                        for c in 0..3 {
-                            sum[c] += SPIRIT[i + c] as u32 * a / 255;
-                        }
-                        sum[3] += a;
-                    }
+        let pixels =
+            std::slice::from_raw_parts_mut(canvas.pixels, (canvas.width * canvas.height) as usize);
+        for (y, row) in pixels.chunks_exact_mut(canvas.width as usize).enumerate() {
+            let v = y as f32 / canvas.scale;
+            for (x, pixel) in row.iter_mut().enumerate() {
+                if *pixel & 0xffffff == CLEAR {
+                    continue;
                 }
-                *image.pixels.add(y * 32 + x) = u32::from_le_bytes(sum.map(|v| (v / 49) as u8));
+                let u = x as f32 / canvas.scale;
+                let heat = ((v - 10. + (u * 0.33).sin() * 2.3) / 16.).clamp(0., 1.);
+                *pixel = tint(
+                    tint(*pixel, 0xff4816, (heat * heat * 100.) as u32),
+                    0xffcc62,
+                    (heat.powi(6) * 100.) as u32,
+                );
             }
         }
     }
+    canvas.finish(true)
+}
+pub fn tray_icon() -> Option<HICON> {
+    let image = island_mark(32)?;
     unsafe {
         let mask = CreateBitmap(32, 32, 1, 1, null());
         let info = ICONINFO {

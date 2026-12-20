@@ -284,6 +284,9 @@ impl Hub {
         }
     }
 }
+pub fn notify(message: &str) {
+    HUB.with_borrow_mut(|h| h.say(message));
+}
 pub fn tick() {
     let now = timer::now();
     let event = crate::extras::reminder(now);
@@ -515,7 +518,7 @@ pub const DIVIDER: i32 = 419;
 pub const BODY_OFFSET: i32 = 13;
 pub const UTILITIES: [(Action, &str); 3] = [
     (Action::Hide, "Hide to tray"),
-    (Action::Customize, "Customize"),
+    (Action::Customize, "Settings"),
     (Action::Collapse, "Collapse"),
 ];
 
@@ -569,15 +572,15 @@ pub fn hit(x: i32, y: i32) -> Option<Action> {
     }
     if p == Page::Timer {
         return match (x, y) {
-            (153..=227, 131..=171) => Some(Action::Primary),
-            (228..=313, 131..=171) => {
+            (38..=157, 131..=171) => Some(Action::Primary),
+            (159..=280, 131..=171) => {
                 if timer::current().timer == timer::Timer::Idle {
                     command(Switch(Page::Presets))
                 } else {
                     Some(Action::Clear)
                 }
             }
-            (314..=404, 131..=171) => Some(Action::Quiet),
+            (282..=404, 131..=171) => Some(Action::Quiet),
             _ => None,
         };
     }
