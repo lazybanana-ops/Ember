@@ -48,26 +48,26 @@ fn scaling_and_changing_primary_displays() {
                 }
                 if expanded {
                     assert_eq!(
-                        layout.click(layout.px(80), layout.px(158)),
+                        layout.click(layout.px(551), layout.px(20)),
                         Some(Action::Customize)
                     );
                     assert_eq!(
-                        layout.click(layout.px(175), layout.px(120)),
+                        layout.click(layout.px(270), layout.px(150)),
                         Some(Action::Activity(hub::Cmd::Switch(hub::Page::Presets)))
                     );
                     assert_eq!(
-                        layout.click(layout.px(312), layout.px(120)),
+                        layout.click(layout.px(355), layout.px(150)),
                         Some(Action::Quiet)
                     );
                     assert_eq!(
-                        layout.click(layout.px(359), layout.px(158)),
+                        layout.click(layout.px(517), layout.px(20)),
                         Some(Action::Hide)
                     );
                     assert_eq!(
-                        layout.click(layout.px(392), layout.px(22)),
+                        layout.click(layout.px(585), layout.px(20)),
                         Some(Action::Collapse)
                     );
-                    assert_eq!(layout.click(layout.px(100), layout.px(22)), None);
+                    assert_eq!(layout.click(layout.px(410), layout.px(22)), None);
                 }
             }
         }
@@ -129,16 +129,16 @@ fn window_and_tray_lifecycle() {
         assert!(expanded(hwnd));
         let panel = Layout::primary(true).unwrap();
         exercise_tabs(hwnd, panel);
-        let sliders = panel.px(80) | (panel.px(158) << 16);
-        SendMessageW(hwnd, WM_MOUSEMOVE, 0, sliders as isize);
+        let gear = panel.px(551) | (panel.px(20) << 16);
+        SendMessageW(hwnd, WM_MOUSEMOVE, 0, gear as isize);
         assert_eq!(HOVER.get(), Some(Action::Customize));
         SendMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
         assert_eq!(HOVER.get(), None);
-        let start = panel.px(70) | (panel.px(111) << 16);
+        let start = panel.px(191) | (panel.px(150) << 16);
         SendMessageW(hwnd, WM_LBUTTONUP, 0, start as isize);
         assert!(matches!(timer::current().timer, timer::Timer::Running(_)));
         assert_eq!(
-            panel.click(panel.px(175), panel.px(120)),
+            panel.click(panel.px(270), panel.px(150)),
             Some(Action::Clear)
         );
         assert_eq!(panel.click(panel.px(119), panel.px(96)), None);
@@ -189,7 +189,7 @@ fn window_and_tray_lifecycle() {
         println!("Peak while drawing at current scale: {during} bytes");
         update(hwnd, Action::Expand);
         let panel = Layout::primary(true).unwrap();
-        let point = panel.px(359) | (panel.px(158) << 16);
+        let point = panel.px(517) | (panel.px(20) << 16);
         SendMessageW(hwnd, WM_LBUTTONUP, 0, point as isize);
         assert_eq!(IsWindowVisible(hwnd), 0);
         SendMessageW(hwnd, tray::EVENT, 1, WM_LBUTTONUP as isize);
@@ -310,42 +310,42 @@ fn exercise_tabs(hwnd: HWND, panel: Layout) {
             (panel.px(x) | (panel.px(y) << 16)) as isize,
         );
     };
-    click(185, 126);
+    click(270, 150);
     assert_eq!(hub::page(), Page::Presets);
-    click(165, 115);
+    click(165, 128);
     assert_eq!(timer::current().minutes(), 25);
-    click(186, 123);
-    click(250, 64);
+    click(270, 150);
+    click(250, 77);
     assert_eq!(timer::current().minutes(), 5);
-    click(170, 159);
+    click(83, 20);
     assert_eq!(hub::page(), Page::Widgets);
-    click(164, 115);
+    click(164, 128);
     assert_eq!(hub::read(|h| h.data.cups), 1);
-    click(86, 117);
-    click(86, 60);
+    click(86, 130);
+    click(86, 73);
     assert_eq!(hub::read(|h| h.data.widgets[0]), 2);
-    click(86, 60);
-    click(82, 104);
+    click(86, 73);
+    click(82, 117);
     assert_eq!(hub::page(), Page::Calendar);
-    click(86, 95);
+    click(86, 108);
     assert_eq!(hub::page(), Page::Widgets);
     for _ in 0..7 {
-        click(88, 59);
+        click(88, 72);
     }
     assert_eq!(hub::read(|h| h.data.widgets[0]), 10);
-    click(88, 100);
+    click(88, 113);
     assert_eq!(hub::page(), Page::Today);
-    click(170, 159);
-    click(88, 59);
-    click(190, 157);
+    click(83, 20);
+    click(88, 72);
+    click(117, 20);
     assert_eq!(hub::page(), Page::Tasks);
     click(345, 25);
     tasks::test_save();
     assert_eq!(hub::read(|h| h.data.tasks.len()), 1);
-    click(190, 58);
+    click(190, 71);
     assert!(hub::read(|h| h.data.tasks[0].done));
-    click(190, 58);
-    click(230, 158);
+    click(190, 71);
+    click(185, 20);
     let file = std::env::current_dir().unwrap().join("README.md");
     for _ in 0..2 {
         let drop = shelf::file_drop(&file).unwrap();
@@ -356,10 +356,10 @@ fn exercise_tabs(hwnd: HWND, panel: Layout) {
     assert_eq!(hub::read(|h| h.data.files.len()), 1);
     assert_eq!(hub::read(|h| h.data.files[0].clone()), file);
     assert_eq!(
-        panel.click(panel.px(229), panel.px(55)),
+        panel.click(panel.px(229), panel.px(68)),
         Some(Action::Activity(Cmd::Copy(0)))
     );
-    click(210, 158);
+    click(151, 20);
     assert_eq!(hub::page(), Page::Music);
     for _ in 0..100 {
         sample_surface();
@@ -370,22 +370,22 @@ fn exercise_tabs(hwnd: HWND, panel: Layout) {
     }
     println!("Music session detected: {}", media::track().active);
     draw(hwnd, true);
-    click(230, 159);
-    click(370, 55);
+    click(185, 20);
+    click(370, 68);
     assert_eq!(hub::read(|h| h.data.files.len()), 0);
     assert!(file.exists());
-    click(250, 159);
+    click(219, 20);
     assert_eq!(hub::page(), Page::Today);
-    click(192, 90);
+    click(192, 103);
     assert_eq!(hub::page(), Page::Calendar);
-    click(87, 94);
+    click(87, 107);
     assert_eq!(hub::page(), Page::Today);
-    click(270, 159);
+    click(253, 20);
     assert_eq!(hub::page(), Page::Clipboard);
-    click(290, 159);
+    click(287, 20);
     assert_eq!(hub::page(), Page::Ask);
     ask::test_math(hwnd);
-    click(150, 160);
+    click(49, 20);
     assert_eq!(hub::page(), Page::Timer);
     assert!(extras::read(|e| e.answer.is_empty()));
     let sample = "Paris 🥐 日本語 ".repeat(24);

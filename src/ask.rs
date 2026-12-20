@@ -232,7 +232,7 @@ pub fn open(hwnd: HWND, translate: bool) {
             w!("Ask Ember"),
             WS_POPUP | WS_CLIPCHILDREN,
             layout.origin.x + px(52),
-            layout.origin.y + px(44),
+            layout.origin.y + px(44 + crate::hub::BODY_OFFSET),
             px(336),
             px(106),
             hwnd,

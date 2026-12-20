@@ -67,7 +67,7 @@ impl Layout {
 
     fn logical_size(self) -> (i32, i32) {
         if self.expanded {
-            (440, 172)
+            (632, 200)
         } else {
             (170 + 24 * appearance::get().wide as i32, 30)
         }

@@ -7,7 +7,7 @@ description = "A lightweight Windows desktop island"
 [dependencies]
 serde_json = "1"
 time = { version = "0.3", features = ["parsing","formatting"] }
-windows = { version = "0.62.2", features = ["Win32_Graphics_Imaging", "Win32_System_Com", "Media_Control", "Win32_System_WinRT", "ApplicationModel_DataTransfer", "UI_Notifications_Management", "Foundation_Collections"] }
+windows = { version = "0.62.2", features = ["Win32_Graphics_Imaging", "Win32_System_Com", "Media_Control", "Storage_Streams", "Win32_System_WinRT", "ApplicationModel_DataTransfer", "UI_Notifications_Management", "Foundation_Collections"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Globalization",
     "Win32_Networking_WinHttp",

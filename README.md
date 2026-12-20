@@ -4,15 +4,15 @@ Ember is a native Windows desktop notch built with Rust, Win32 and GDI. During a
 
 ## Run
 
-Open `target\release\ember.exe`. Move the pointer to the **top center of your primary screen** to reveal Ember. Hover over the island to peek, then move away to hide it again. Click to keep the panel open. Click the top-right arrow to collapse or the sliders to customize Ember.
+Open `target\release\ember.exe`. Move the pointer to the **top center of your primary screen** to reveal Ember. Hover over the island to peek, then move away to hide it again. Click to keep the panel open. Click the top-right arrow to collapse or the gear to customize Ember.
 
 **Auto-hide when idle** is on by default. Right-click the island or its tray icon to turn it off and keep the compact island visible. Ember remembers your choice. Running and paused timers, brief alerts and the Customize preview stay visible.
 
-Use **Hide Ember** or the bottom-right hide button to disable hover reveal until you click the tray icon or press **Ctrl+Alt+E**.
+Use **Hide Ember** or the down arrow in the top row to disable hover reveal until you click the tray icon or press **Ctrl+Alt+E**.
 
-Use the side arrows, scroll wheel or bottom dots to change pages. Hover over a dot to see its label.
+Use the top row of icons or the scroll wheel to change pages. Hover over an icon to see its label. Click the week or clock on the right to open the full calendar. Click again to go back.
 
-The eyes follow the pointer and smile before the panel springs open. In the dark theme, choose **Customize → Glow** to switch between animated Fire, the blue Aurora glow and Off. Fire brightens on hover and fades as the controls appear. Ember follows the Windows animation effects setting.
+The kitten’s eyes follow the pointer and smile before the panel springs open. In the dark theme, choose **Customize → Glow** to switch between animated Fire, the blue Aurora glow and Off. The fire gradient brightens on hover and fades as the controls appear. Ember follows the Windows animation effects setting.
 
 | Shortcut | Action |
 | --- | --- |
@@ -35,7 +35,7 @@ World clock, Weather and Next prayer share a city. Use either side of the world 
 
 ### Tasks and Today
 
-Choose **+ Task** to enter a title and an optional local reminder such as `2026-12-21 16:30`. Press Enter to save. Click a circle to toggle completion, the title to edit, or × to remove. Arrows page through longer lists. Click the Todo List heading to open Today.
+Choose **+ Task** to enter a title and an optional local reminder such as `2026-12-21 16:30`. Press Enter to save. Click a circle to toggle completion, the title to edit, or × to remove. Arrows page through longer lists. Click the bell to open Today.
 
 Today combines upcoming tasks, synced events and recent Ember alerts. **Sync** reads the next seven days from Google Calendar's primary calendar, up to 48 events. Synced events also appear as read-only rows in Tasks. Click one to see the month. Timed reminders are scheduled ten minutes before each start while Ember is running. Sync again to refresh changes. The calendar cache and alert history last for this session.
 
@@ -43,7 +43,7 @@ Today combines upcoming tasks, synced events and recent Ember alerts. **Sync** r
 
 ### Music and Shelf
 
-Start playback in an app that supports Windows media sessions. Open Music to see title, artist and available progress, skip tracks or toggle playback. Ember releases the media connection when you leave Music.
+Start playback in an app that supports Windows media sessions. Open Music to see the title, artist, available album art and progress, skip tracks or toggle playback. Ember releases the media connection when you leave Music.
 
 Drag files or folders from Explorer onto the notch, or copy them in Explorer and click **Paste** in Shelf. Click a row to copy the file to the clipboard and paste it at the destination. Moving an original breaks its saved path. Removing a row leaves the original untouched.
 
@@ -73,7 +73,7 @@ Ember does not store these credentials. Renew an expired access token externally
 
 ### Customize and storage
 
-Click the sliders or choose **Customize** in the tray menu. Cycle through Classic, Floating and Glass. Glass uses a translucent tinted surface. Change theme, accent, opacity, corners, width and mascot. **Eyes** shows the blinking face. **Off** shows the clock. **Spirit** and **Picture** add an avatar beside the clock.
+Click the gear or choose **Customize** in the tray menu. Cycle through Classic, Floating and Glass. Glass uses a translucent tinted surface. Change theme, accent, opacity, corners, width and mascot. The **Ember** accent adds warm orange controls. **Kitten** shows a blinking face on the compact island and the flame kitten on the timer. **Off** shows the clock. **Spirit** and **Picture** add an avatar beside the clock.
 
 Drop a PNG or WebP onto Customize. Adjust Zoom, Crop X/Y, Picture size and Side. WebP needs Windows decoder support. A 512 × 512 PNG works well. The maximum is 2 MiB, 1,024 pixels per side and 524,288 pixels total. Undo reverses the last change. Cancel discards the preview. Apply saves a resized copy. Remove picture or Reset mascot followed by Apply clears the copy.
 

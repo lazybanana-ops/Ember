@@ -30,152 +30,194 @@ impl Panel<'_> {
         );
         self.text(s, b, 13, if primary { self.bg } else { self.fg }, DT_CENTER);
     }
-    fn nav(&self, h: &Hub, now: &SYSTEMTIME, time: &[u16]) {
-        let page = h.page;
-        let active = hub::tab(page);
-        let title = match page {
-            Page::Calendar => "‹ Month",
-            Page::Presets => "‹ Duration",
-            Page::Tasks => "Todo",
-            _ => hub::TABS[active].1,
-        };
-        self.text(title, [45, 13, 89, 28], 15, self.fg, DT_LEFT);
-        if page == Page::Tasks {
-            self.text("List ›", [83, 13, 43, 28], 15, self.accent, DT_LEFT);
-        }
+    fn icon(&self, code: u16, b: [i32; 4], size: i32, color: u32) {
+        self.surface.draw_font(
+            &[code],
+            b,
+            (size, 400),
+            color,
+            DT_CENTER | DT_SINGLELINE | DT_VCENTER,
+            w!("Segoe MDL2 Assets"),
+        );
+    }
+    fn nav(&self, h: &Hub) {
         let s = self.surface;
-        let mut power = SYSTEM_POWER_STATUS::default();
-        let charge = if unsafe { GetSystemPowerStatus(&mut power) } != 0
-            && power.BatteryLifePercent <= 100
-        {
-            power.BatteryLifePercent as i32
-        } else {
-            100
-        };
-        s.shape(tint(self.bg, self.accent, 28), 142, 19, 16, 16, 8);
-        for i in 0..charge {
-            let angle = i as f32 * std::f32::consts::TAU / 100.;
-            let (sin, cos) = angle.sin_cos();
-            s.shape(
-                self.accent,
-                149 + (6.6 * sin).round() as i32,
-                26 - (6.6 * cos).round() as i32,
-                2,
-                2,
-                1,
-            );
-        }
-        s.shape(self.bg, 145, 22, 10, 10, 5);
-        let mut date = [0; 80];
-        let len = unsafe {
-            GetDateFormatEx(
-                null(),
-                0,
-                now,
-                w!("ddd d MMM yyyy"),
-                date.as_mut_ptr(),
-                80,
-                null(),
-            )
-        };
-        s.text(
-            &date[..(len - 1).max(0) as usize],
-            [163, 15, 94, 24],
-            (12, 400),
-            self.muted,
-            DT_CENTER,
-        );
-        s.text(time, [261, 15, 56, 24], (12, 600), self.fg, DT_LEFT);
-        match page {
-            Page::Tasks => self.button("+ Task", [322, 14, 56, 25], false),
-            Page::Shelf => self.button("Paste", [322, 14, 56, 25], false),
-            Page::Today => self.button("Sync", [322, 14, 56, 25], false),
-            Page::Clipboard => self.button("Load", [322, 14, 56, 25], false),
-            Page::Ask => self.button("New", [322, 14, 56, 25], false),
-            Page::Calendar => {
-                self.button("‹", [313, 14, 27, 25], false);
-                self.button("›", [349, 14, 27, 25], false);
-            }
-            _ => {
-                for (i, v) in [5, 10, 15, 8, 12].into_iter().enumerate() {
-                    s.shape(self.fg, 350 + i as i32 * 4, 27 - v / 2, 2, v, 1)
-                }
-            }
-        }
-        s.polygon(
-            self.muted,
-            387,
-            24,
-            &[(0, 5), (5, 0), (10, 5), (9, 6), (5, 3), (1, 6)],
-        );
-        for (x, delta) in [(35, -1), (405, 1)] {
-            let c = if HOVER.get() == Some(hub::adjacent(delta)) {
-                self.fg
-            } else {
-                tint(self.bg, self.fg, 44)
-            };
-            s.polygon(
-                c,
-                x,
-                96,
-                &[
-                    (-2 * delta, -5),
-                    (3 * delta, 0),
-                    (-2 * delta, 5),
-                    (-3 * delta, 4),
-                    (delta, 0),
-                    (-3 * delta, -4),
-                ],
-            );
-        }
+        let hover = HOVER.get();
         let mut caption = None;
-        for (i, &(p, name)) in hub::TABS.iter().enumerate() {
-            let hot = HOVER.get() == Some(Action::Activity(Cmd::Switch(p)));
+        let active = hub::tab(h.page);
+        let icons = [
+            0xe916, 0xe80a, 0xe9d5, 0xe8d6, 0xe8b7, 0xea8f, 0xe77f, 0xe8bd,
+        ];
+        for (i, &(page, name)) in hub::TABS.iter().enumerate() {
+            let x = hub::TAB_LEFT + hub::TAB_WIDTH * i as i32;
+            let hot = hover == Some(Action::Activity(Cmd::Switch(page)));
             if hot {
                 caption = Some(name);
             }
-            let w = if active == i { 15 } else { 4 };
-            s.shape(
+            if active == i || hot {
+                s.shape(
+                    tint(self.bg, self.fg, if active == i { 18 } else { 10 }),
+                    x + 2,
+                    7,
+                    30,
+                    26,
+                    7,
+                );
+            }
+            self.icon(
+                icons[i],
+                [x, 6, 34, 28],
+                14,
                 if active == i || hot {
                     self.fg
                 } else {
-                    tint(self.bg, self.fg, 40)
+                    self.muted
                 },
-                150 + 20 * i as i32 - w / 2,
-                159,
-                w,
-                4,
-                2,
             );
         }
-        let hint = match HOVER.get() {
-            Some(Action::Hide) => Some("Hide to tray"),
-            Some(Action::Customize) => Some("Customize"),
-            Some(Action::Collapse) => Some("Collapse"),
-            Some(Action::Activity(Cmd::Cycle(_))) => Some("Change widget"),
-            Some(Action::Activity(Cmd::Switch(Page::Music))) => Some("Music"),
-            _ => caption,
-        };
-        let alert = if timer::current().alert(timer::now()) && page != Page::Timer {
+        for (i, &(action, name)) in hub::UTILITIES.iter().enumerate() {
+            let x = 500 + 34 * i as i32;
+            let hot = hover == Some(action);
+            if hot {
+                caption = Some(name);
+                s.shape(self.card, x + 2, 7, 30, 26, 7);
+            }
+            self.icon(
+                [0xe896, 0xe713, 0xe70e][i],
+                [x, 6, 34, 28],
+                14,
+                if hot { self.fg } else { self.muted },
+            );
+        }
+        let alert = if timer::current().alert(timer::now()) && h.page != Page::Timer {
             Some("Time is up")
         } else {
-            h.notice().or(hint)
+            h.notice()
         };
-        if let Some(text) = alert {
-            s.shape(self.bg, 134, 12, 182, 30, 8);
-            self.text(text, [136, 13, 178, 28], 13, self.accent, DT_CENTER)
+        if let Some(msg) = alert {
+            self.text(msg, [310, 6, 190, 28], 12, self.accent, DT_CENTER);
+        } else {
+            let action = match h.page {
+                Page::Tasks => "+ Task",
+                Page::Shelf => "Paste",
+                Page::Today => "Sync",
+                Page::Clipboard => "Load",
+                Page::Ask => "New",
+                Page::Presets => "‹ Back",
+                Page::Calendar => {
+                    self.button("‹", [320, 8, 30, 24], false);
+                    self.button("›", [357, 8, 30, 24], false);
+                    ""
+                }
+                _ => "",
+            };
+            if !action.is_empty() {
+                self.button(action, [322, 8, 64, 24], false);
+            }
+            if let Some(name) = caption {
+                self.text(name, [390, 6, 108, 28], 12, self.fg, DT_CENTER);
+            } else {
+                let mut status = SYSTEM_POWER_STATUS::default();
+                if unsafe { GetSystemPowerStatus(&mut status) } != 0
+                    && status.BatteryLifePercent <= 100
+                    && status.BatteryFlag & 128 == 0
+                {
+                    let charge = i32::from(status.BatteryLifePercent);
+                    s.text(
+                        &label(&format!("{charge}%")),
+                        [420, 8, 41, 24],
+                        (11, 400),
+                        self.muted,
+                        DT_RIGHT,
+                    );
+                    s.shape(self.muted, 467, 15, 20, 10, 3);
+                    s.shape(self.bg, 468, 16, 18, 8, 2);
+                    s.shape(self.muted, 488, 18, 2, 4, 1);
+                    if charge > 0 {
+                        s.shape(self.muted, 469, 17, (16 * charge / 100).max(1), 6, 1);
+                    }
+                }
+            }
         }
-        for (dy, x) in [(154, 76), (160, 81)] {
-            s.shape(self.muted, 73, dy, 14, 2, 1);
-            s.shape(self.muted, x, dy - 2, 5, 6, 3);
+        if !matches!(h.page, Page::Timer | Page::Music) {
+            for (x, delta) in [(35, -1), (404, 1)] {
+                let hot = hover == Some(hub::adjacent(delta));
+                self.icon(
+                    if delta < 0 { 0xe76b } else { 0xe76c },
+                    [x - 10, 96, 20, 26],
+                    11,
+                    if hot { self.fg } else { self.muted },
+                );
+            }
         }
-        s.polygon(
-            self.muted,
-            354,
-            154,
-            &[(0, 1), (1, 0), (5, 4), (9, 0), (10, 1), (5, 6)],
+    }
+
+    fn week(&self, now: &SYSTEMTIME, time: &[u16]) {
+        let s = self.surface;
+        let x = hub::DIVIDER + 14;
+        let date = |pattern| {
+            let mut text = [0; 100];
+            let n =
+                unsafe { GetDateFormatEx(null(), 0, now, pattern, text.as_mut_ptr(), 100, null()) };
+            text[..(n - 1).max(0) as usize].to_vec()
+        };
+        let hot = HOVER.get() == Some(Action::Activity(Cmd::Switch(Page::Calendar)));
+        s.shape(tint(self.bg, self.fg, 16), hub::DIVIDER, 46, 1, 128, 0);
+        s.text(
+            &date(w!("MMMM yyyy")),
+            [x, 47, 148, 23],
+            (14, 600),
+            self.fg,
+            DT_LEFT,
         );
-        s.shape(self.muted, 352, 162, 14, 1, 0);
+        self.icon(
+            0xe787,
+            [x + 143, 47, 25, 23],
+            14,
+            if hot { self.fg } else { self.muted },
+        );
+        let prev = month_info(now, -1).3;
+        let days = month_info(now, 0).3;
+        for (i, name) in ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+            .iter()
+            .enumerate()
+        {
+            let col = x + 24 * i as i32;
+            let today = i == now.wDayOfWeek as usize;
+            let day = i32::from(now.wDay) + i as i32 - i32::from(now.wDayOfWeek);
+            let day = if day < 1 {
+                day + prev
+            } else if day > days {
+                day - days
+            } else {
+                day
+            };
+            s.text(
+                &label(name),
+                [col, 71, 24, 17],
+                (10, 400),
+                self.muted,
+                DT_CENTER,
+            );
+            if today {
+                s.shape(self.fg, col + 1, 89, 22, 22, 11);
+            }
+            self.text(
+                &day.to_string(),
+                [col, 88, 24, 23],
+                11,
+                if today { self.bg } else { self.fg },
+                DT_CENTER,
+            );
+        }
+        s.text(time, [x, 112, 170, 40], (28, 300), self.fg, DT_LEFT);
+        s.text(
+            &date(w!("dddd d MMMM")),
+            [x, 151, 170, 20],
+            (12, 400),
+            self.muted,
+            DT_LEFT,
+        );
     }
     fn timer(&self) {
         use timer::Timer::*;
@@ -200,25 +242,40 @@ impl Panel<'_> {
             Running(end) => end.saturating_sub(now),
             Paused(ms) => ms,
         };
-        let amount = (remaining.min(state.length()) * 312 / state.length()) as i32;
-        self.text(&time, [60, 40, 175, 52], 42, self.fg, DT_LEFT);
-        self.text(small, [223, 47, 151, 23], 16, self.accent, DT_RIGHT);
-        self.text(
-            &format!("{} min focus", state.minutes()),
-            [220, 69, 154, 17],
-            12,
+        let amount = (remaining.min(state.length()) * 240 / state.length()) as i32;
+        let s = self.surface;
+        let look = crate::appearance::get();
+        if look.mode == 1 {
+            self.icon(0xe916, [40, 55, 108, 108], 54, self.muted);
+        } else if let Some(art) = look.art.as_ref().filter(|_| look.mode == 2) {
+            s.picture(&look, art, 40, 55, 108);
+        } else {
+            s.artwork(SPIRIT, 36, 50, 116, 0);
+        }
+        s.text(
+            &label(&time),
+            [157, 49, 151, 55],
+            (43, 350),
+            self.fg,
+            DT_LEFT,
+        );
+        self.text(small, [293, 59, 105, 23], 14, self.fg, DT_RIGHT);
+        s.text(
+            &label(&format!("{} min focus", state.minutes())),
+            [289, 81, 109, 17],
+            (12, 400),
             self.muted,
             DT_RIGHT,
         );
-        self.surface.shape(self.card, 63, 94, 312, 4, 2);
+        s.shape(tint(self.bg, self.fg, 20), 159, 112, 240, 4, 2);
         if amount > 0 {
-            self.surface.shape(self.accent, 63, 94, amount.max(4), 4, 2);
+            s.shape(self.accent, 159, 112, amount.max(4), 4, 2);
         }
-        self.button(main, [60, 111, 91, 30], true);
-        self.button(&second, [161, 111, 108, 30], false);
+        self.button(main, [157, 135, 68, 31], true);
+        self.button(&second, [232, 135, 78, 31], false);
         self.button(
             if state.quiet { "Quiet on" } else { "Quiet off" },
-            [279, 111, 99, 30],
+            [317, 135, 83, 31],
             state.quiet,
         );
     }
@@ -502,72 +559,82 @@ impl Panel<'_> {
 
     fn music(&self) {
         let t = media::track();
-        for y in 0..30 {
-            let width = if y < 5 { 5 - y } else { 0 };
-            let c = tint(0x743beb, 0xfc6594, y * 100 / 30);
-            self.surface.shape(
-                c,
-                59 + width as i32,
-                43 + y as i32 * 2,
-                60 - 2 * width as i32,
-                3,
-                1,
-            );
+        let s = self.surface;
+        if let Some(art) = &t.cover {
+            s.artwork(art, 38, 55, 110, 18);
+        } else {
+            s.shape(self.card, 38, 55, 110, 110, 18);
+            self.icon(0xe8d6, [38, 55, 110, 110], 42, self.muted);
         }
-        self.text("♫", [60, 43, 58, 59], 32, 0xffffff, DT_CENTER);
-        self.text(&t.title, [132, 48, 247, 26], 16, self.fg, DT_LEFT);
         self.text(
-            if t.warning {
+            &t.title,
+            [164, 51, if t.playing { 211 } else { 240 }, 25],
+            15,
+            self.fg,
+            DT_LEFT,
+        );
+        s.text(
+            &label(if t.warning {
                 "Control unavailable"
             } else {
                 &t.artist
-            },
-            [132, 72, 247, 23],
-            12,
+            }),
+            [164, 75, 240, 19],
+            (13, 400),
             self.muted,
             DT_LEFT,
         );
-        if t.active {
-            let fmt = |s: i64| format!("{:02}:{:02}", s / 60, s % 60);
-            if t.duration > 0 {
-                self.text(&fmt(t.position), [56, 102, 47, 18], 11, self.muted, DT_LEFT);
-                self.text(
-                    &format!("-{}", fmt(t.duration - t.position)),
-                    [330, 102, 55, 18],
-                    11,
-                    self.muted,
-                    DT_RIGHT,
-                );
-                self.surface.shape(self.card, 104, 110, 228, 4, 2);
-                self.surface.shape(
-                    self.fg,
-                    104,
-                    110,
-                    (228 * t.position / t.duration).max(2) as i32,
-                    4,
+        if t.playing {
+            for (i, height) in [8, 14, 6, 11, 8].into_iter().enumerate() {
+                s.shape(
+                    self.accent,
+                    382 + i as i32 * 4,
+                    64 - height / 2,
                     2,
+                    height,
+                    1,
                 );
             }
-            for (cx, d) in [(172, -1), (268, 1)] {
-                self.surface
-                    .polygon(self.fg, cx, 137, &[(-7 * d, -7), (4 * d, 0), (-7 * d, 7)]);
-                self.surface.shape(self.fg, cx + 6 * d - 1, 130, 2, 14, 1);
-            }
-            if t.playing {
-                for x in [214, 222] {
-                    self.surface.shape(self.fg, x, 129, 5, 16, 1);
-                }
-            } else {
-                self.surface
-                    .polygon(self.fg, 214, 129, &[(0, 0), (14, 8), (0, 16)]);
-            }
-        } else {
-            self.text(
-                "Play music in a Windows media app",
-                [56, 108, 328, 30],
-                12,
+        }
+        if t.duration > 0 {
+            let fmt = |secs: i64| label(&format!("{}:{:02}", secs / 60, secs % 60));
+            s.text(
+                &fmt(t.position),
+                [164, 101, 36, 18],
+                (11, 400),
                 self.muted,
-                DT_CENTER,
+                DT_LEFT,
+            );
+            s.text(
+                &fmt(t.duration),
+                [368, 101, 36, 18],
+                (11, 400),
+                self.muted,
+                DT_RIGHT,
+            );
+            s.shape(tint(self.bg, self.fg, 21), 201, 108, 166, 5, 2);
+            let filled = (166 * t.position / t.duration) as i32;
+            if filled > 0 {
+                s.shape(self.accent, 201, 108, filled, 5, 2);
+            }
+        }
+        for (i, glyph) in [0xe892, if t.playing { 0xe769 } else { 0xe768 }, 0xe893]
+            .into_iter()
+            .enumerate()
+        {
+            let x = 228 + 52 * i as i32;
+            if t.active && HOVER.get().is_some() && HOVER.get() == hub::hit(x, 146) {
+                s.shape(self.card, x - 18, 128, 36, 36, 18);
+            }
+            self.icon(
+                glyph,
+                [x - 18, 128, 36, 36],
+                if i == 1 { 21 } else { 16 },
+                if t.active {
+                    self.fg
+                } else {
+                    tint(self.bg, self.fg, 35)
+                },
             );
         }
     }
@@ -770,6 +837,15 @@ pub(super) fn paint(
         muted: tint(bg, fg, 65),
     };
     hub::read(|h| {
+        panel.nav(h);
+        panel.week(now, time);
+        // Secondary pages share one inset content region with hub::hit.
+        let shifted = !matches!(h.page, Page::Timer | Page::Music);
+        if shifted {
+            unsafe {
+                SetViewportOrgEx(canvas.dc, 0, canvas.px(hub::BODY_OFFSET), null_mut());
+            }
+        }
         match h.page {
             Page::Presets => panel.presets(),
             Page::Tasks | Page::Shelf => panel.list(h),
@@ -780,7 +856,11 @@ pub(super) fn paint(
             Page::Today | Page::Clipboard => panel.feed(h.page == Page::Clipboard),
             Page::Ask => panel.ask(),
         }
-        panel.nav(h, now, time);
+        if shifted {
+            unsafe {
+                SetViewportOrgEx(canvas.dc, 0, 0, null_mut());
+            }
+        }
     });
 }
 

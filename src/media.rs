@@ -1,6 +1,7 @@
 //! Resolve the active Windows media session off the UI thread, only on the Music tab.
 use std::{
     cell::RefCell,
+    sync::Arc,
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     time::Duration,
 };
@@ -31,6 +32,7 @@ pub struct Track {
     pub playing: bool,
     pub active: bool,
     pub warning: bool,
+    pub cover: Option<Arc<[u8]>>,
 }
 struct Player {
     tx: Sender<Control>,
@@ -64,7 +66,71 @@ pub fn refresh() -> bool {
         true
     })
 }
-fn read(manager: &Manager, command: Option<Control>) -> windows::core::Result<Track> {
+// Read only the active session's thumbnail, on the media thread. Keep one
+// small square of pixels and release the stream and decoder immediately.
+fn cover_art(
+    props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
+) -> Option<Arc<[u8]>> {
+    use windows::{
+        Storage::Streams::DataReader,
+        Win32::{Graphics::Imaging::*, System::Com::*},
+    };
+    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.join().ok()?;
+    let count = stream.Size().ok()?;
+    if !(1..=4_194_304).contains(&count) {
+        return None;
+    }
+    let reader = DataReader::CreateDataReader(&stream).ok()?;
+    if reader.LoadAsync(count as u32).ok()?.join().ok()? != count as u32 {
+        return None;
+    }
+    let mut bytes = vec![0; count as usize];
+    reader.ReadBytes(&mut bytes).ok()?;
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let input = factory.CreateStream().ok()?;
+        input.InitializeFromMemory(&bytes).ok()?;
+        let decoder = factory
+            .CreateDecoderFromStream(&input, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
+            .ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0, 0);
+        frame.GetSize(&mut w, &mut h).ok()?;
+        if w.min(h) == 0 || w.max(h) > 4096 {
+            return None;
+        }
+        let n = w.min(h);
+        let crop = factory.CreateBitmapClipper().ok()?;
+        crop.Initialize(
+            &frame,
+            &WICRect {
+                X: ((w - n) / 2) as i32,
+                Y: ((h - n) / 2) as i32,
+                Width: n as i32,
+                Height: n as i32,
+            },
+        )
+        .ok()?;
+        let side = crate::render::ART_SIDE as u32;
+        let scaler = factory.CreateBitmapScaler().ok()?;
+        scaler
+            .Initialize(&crop, side, side, WICBitmapInterpolationModeFant)
+            .ok()?;
+        let source = WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGRA, &scaler).ok()?;
+        let mut pixels = vec![0; (side * side * 4) as usize];
+        source
+            .CopyPixels(std::ptr::null(), side * 4, &mut pixels)
+            .ok()?;
+        Some(pixels.into())
+    }
+}
+
+fn read(
+    manager: &Manager,
+    command: Option<Control>,
+    previous: &Track,
+) -> windows::core::Result<Track> {
     let session = manager.GetCurrentSession()?;
     let warning = if let Some(c) = command {
         let op = match c {
@@ -108,7 +174,18 @@ fn read(manager: &Manager, command: Option<Control>) -> windows::core::Result<Tr
         .and_then(|p| p.Artist().ok())
         .map(short)
         .unwrap_or_default();
+    let cover = if previous.active
+        && previous.title == title
+        && previous.artist == artist
+        && previous.duration == duration
+        && previous.cover.is_some()
+    {
+        previous.cover.clone()
+    } else {
+        props.as_ref().ok().and_then(cover_art)
+    };
     Ok(Track {
+        cover,
         duration,
         position,
         title: if title.is_empty() {
@@ -143,12 +220,14 @@ fn worker(hwnd: usize, commands: Receiver<Control>, tx: Sender<Track>) {
     }
     if let Ok(manager) = Manager::RequestAsync().and_then(|o| o.join()) {
         let mut command = None;
+        let mut previous = Track::default();
         loop {
-            let track = read(&manager, command).unwrap_or_else(|_| Track {
+            let track = read(&manager, command, &previous).unwrap_or_else(|_| Track {
                 title: "No active player".into(),
                 artist: "Start playback in a media app".into(),
                 ..Default::default()
             });
+            previous = track.clone();
             if !publish(track) {
                 break;
             }

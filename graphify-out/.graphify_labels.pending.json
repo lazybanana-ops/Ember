@@ -10,10 +10,12 @@
   "8": "ember",
   "9": "media.rs",
   "10": "tasks.rs",
+  "11": "auto_hide.rs",
   "12": "extras.rs",
   "13": "services.rs",
   "14": "Stage-Package.ps1",
   "15": "AGENTS.md",
   "16": "Measure-Ember.ps1",
-  "17": "tray.rs"
+  "17": "tray.rs",
+  "19": "motion.rs"
 }

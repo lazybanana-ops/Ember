@@ -27,7 +27,8 @@ pub struct Art {
     pub h: usize,
     pub pixels: Vec<u8>,
 }
-thread_local! {static ACTIVE:RefCell<Look>=RefCell::default();}
+pub const EMBER_ACCENT: u8 = 3;
+thread_local! {static ACTIVE:RefCell<Look>=RefCell::new(Look {accent:EMBER_ACCENT,..Look::default()});}
 pub fn get() -> Look {
     ACTIVE.with_borrow(Clone::clone)
 }
@@ -84,7 +85,7 @@ impl Look {
         let &[
             1,
             theme @ 0..=26,
-            accent @ 0..=2,
+            accent @ 0..=3,
             opacity @ 0..=2,
             radius @ 0..=2,
             wide @ 0..=1,
@@ -131,9 +132,24 @@ impl Look {
     }
     pub fn palette(&self) -> (u32, u32, u32, u32) {
         let (bg, fg, button, colors) = match self.theme {
-            1 => (0xf6f8fb, 0x181920, 0xe2e6ed, [0x08743e, 0x006499, 0x5539a0]),
-            2 => (0, 0xffffff, 0x333333, [0xffff00, 0x00ffff, 0xffffff]),
-            _ => (0x000000, 0xffffff, 0x171719, [0x30c759, 0x53caff, 0xb499ff]),
+            1 => (
+                0xf6f8fb,
+                0x181920,
+                0xe2e6ed,
+                [0x08743e, 0x006499, 0x5539a0, 0xa33906],
+            ),
+            2 => (
+                0,
+                0xffffff,
+                0x333333,
+                [0xffff00, 0x00ffff, 0xffffff, 0xffc960],
+            ),
+            _ => (
+                0x000000,
+                0xffffff,
+                0x1c1c1e,
+                [0x30c759, 0x53caff, 0xb499ff, 0xff984f],
+            ),
         };
         (bg, fg, button, colors[self.accent as usize])
     }

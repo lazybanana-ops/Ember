@@ -3,6 +3,8 @@
 use crate::Layout;
 mod fire;
 mod pages;
+pub(crate) const ART_SIDE: usize = 224;
+const SPIRIT: &[u8; ART_SIDE * ART_SIDE * 4] = include_bytes!("../assets/ember-spirit.bgra");
 mod transition;
 use std::ptr::{null, null_mut};
 pub use transition::{prepare_transition, release_transition, transition};
@@ -137,11 +139,11 @@ impl Surface {
         let amount = if expanded {
             1.
         } else {
-            ((h - 30) as f32 / 142.).clamp(0., 1.)
+            ((h - 30) as f32 / 170.).clamp(0., 1.)
         };
-        let edge = 10 + (12. * amount).round() as i32;
+        let edge = 10 + (6. * amount).round() as i32;
         let i = look.radius as usize;
-        let radius = [14, 8, 3][i] + ([18., 8., 1.][i] * amount).round() as i32;
+        let radius = [14, 8, 3][i] + ([14., 8., 1.][i] * amount).round() as i32;
         if look.style == 1 {
             self.shape(bg, edge, 0, w - 2 * edge, h, radius);
         } else {
@@ -160,6 +162,27 @@ impl Surface {
             self.shape(bg, 0, 0, w, edge, 0);
             self.shape(CLEAR, -edge, 0, edge * 2, edge * 2, edge);
             self.shape(CLEAR, w - edge, 0, edge * 2, edge * 2, edge);
+        }
+        // A quiet reflection on the black shell, clipped to its existing mask.
+        if expanded && look.style != 2 && look.theme == 0 {
+            unsafe {
+                GdiFlush();
+                let pixels = std::slice::from_raw_parts_mut(
+                    self.pixels,
+                    (self.width * self.height) as usize,
+                );
+                for (y, row) in pixels.chunks_exact_mut(self.width as usize).enumerate() {
+                    let v = (y as f32 / self.scale - 55.) / 152.;
+                    for (x, pixel) in row.iter_mut().take(self.px(374) as usize).enumerate() {
+                        if *pixel & 0xffffff == CLEAR {
+                            continue;
+                        }
+                        let u = (x as f32 / self.scale - 70.) / 304.;
+                        let light = (1. - u * u - v * v).max(0.).powi(2);
+                        *pixel = tint(0, 0x0c1720, (100. * light) as u32);
+                    }
+                }
+            }
         }
         if look.style == 2 && look.theme == 0 {
             for i in 0..12 {
@@ -221,9 +244,22 @@ impl Surface {
             return self.mascot(x, y);
         };
         let side = [30, 24, 18][look.size as usize];
+        self.picture(look, a, x + (30 - side) / 2, y + (30 - side) / 2, side);
+    }
+    fn picture(
+        &self,
+        look: &crate::appearance::Look,
+        a: &crate::appearance::Art,
+        x: i32,
+        y: i32,
+        side: i32,
+    ) {
         let n = self.px(side) as usize;
-        let x0 = self.px(x + (30 - side) / 2) as usize;
-        let y0 = self.px(y + (30 - side) / 2) as usize;
+        let x0 = self.px(x) as usize;
+        let y0 = self.px(y) as usize;
+        if x0 + n > self.width as usize || y0 + n > self.height as usize {
+            return;
+        }
         let crop = (a.w.min(a.h) * 2 / (2 + look.zoom as usize)).max(1);
         let start = |len: usize, pos: u8| [(len - crop) / 2, 0, len - crop][pos as usize];
         let (sx, sy) = (start(a.w, look.x), start(a.h, look.y));
@@ -249,8 +285,12 @@ impl Surface {
         }
     }
     fn mascot(&self, x: i32, y: i32) {
-        const SPIRIT: &[u8; 48 * 48 * 4] = include_bytes!("../assets/ember-spirit.bgra");
-        let size = self.px(30) as usize;
+        self.artwork(SPIRIT, x, y, 30, 0);
+    }
+
+    fn artwork(&self, art: &[u8], x: i32, y: i32, side: i32, radius: i32) {
+        let size = self.px(side) as usize;
+        let r = self.px(radius) as usize;
         let (left, top) = (self.px(x) as usize, self.px(y) as usize);
         if left + size > self.width as usize || top + size > self.height as usize {
             return;
@@ -261,8 +301,14 @@ impl Surface {
                 std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize);
             for row in 0..size {
                 for col in 0..size {
-                    let i = 4 * ((row * 48 / size) * 48 + col * 48 / size);
-                    let alpha = u32::from(SPIRIT[i + 3]);
+                    let dx = r.saturating_sub(col.min(size - col - 1));
+                    let dy = r.saturating_sub(row.min(size - row - 1));
+                    if dx * dx + dy * dy > r * r {
+                        continue;
+                    }
+                    let sample = |v| (v * ART_SIDE + ART_SIDE / 2) / size;
+                    let i = 4 * (sample(row) * ART_SIDE + sample(col));
+                    let alpha = u32::from(art[i + 3]);
                     if alpha == 0 {
                         continue;
                     }
@@ -270,8 +316,7 @@ impl Surface {
                     let mut rgb = 0;
                     for c in 0..3 {
                         let old = (*dst >> (8 * c)) & 255;
-                        rgb |= ((u32::from(SPIRIT[i + c]) * alpha + old * (255 - alpha) + 127)
-                            / 255)
+                        rgb |= ((u32::from(art[i + c]) * alpha + old * (255 - alpha) + 127) / 255)
                             << (8 * c);
                     }
                     *dst = if rgb == CLEAR { rgb + 1 } else { rgb };
@@ -287,6 +332,17 @@ impl Surface {
         self.draw_text(&label(s), b, (12, 400), rgb, DT_LEFT);
     }
     fn draw_text(&self, text: &[u16], bounds: [i32; 4], font: (i32, i32), rgb: u32, align: u32) {
+        self.draw_font(text, bounds, font, rgb, align, w!("Segoe UI"));
+    }
+    fn draw_font(
+        &self,
+        text: &[u16],
+        bounds: [i32; 4],
+        font: (i32, i32),
+        rgb: u32,
+        align: u32,
+        family: *const u16,
+    ) {
         // An empty Vec may have a dangling pointer. Do not pass it to GDI.
         if text.is_empty() {
             return;
@@ -313,7 +369,7 @@ impl Surface {
                 0,
                 ANTIALIASED_QUALITY as u32,
                 0,
-                w!("Segoe UI"),
+                family,
             );
             let old = SelectObject(self.dc, face);
             SetTextColor(self.dc, color(rgb));
@@ -461,9 +517,27 @@ fn blend(samples: [u32; 4]) -> u32 {
 }
 
 pub fn tray_icon() -> Option<HICON> {
-    let canvas = Surface::new(64, 64, 2.)?;
-    canvas.mascot(1, 1);
-    let image = canvas.finish(true)?;
+    // Supply Windows with premultiplied alpha right through the flame's fine edge.
+    let image = Surface::new(32, 32, 1.)?;
+    unsafe {
+        GdiFlush();
+        for y in 0..32 {
+            for x in 0..32 {
+                let mut sum = [0u32; 4];
+                for dy in 0..7 {
+                    for dx in 0..7 {
+                        let i = ((7 * y + dy) * ART_SIDE + 7 * x + dx) * 4;
+                        let a = SPIRIT[i + 3] as u32;
+                        for c in 0..3 {
+                            sum[c] += SPIRIT[i + c] as u32 * a / 255;
+                        }
+                        sum[3] += a;
+                    }
+                }
+                *image.pixels.add(y * 32 + x) = u32::from_le_bytes(sum.map(|v| (v / 49) as u8));
+            }
+        }
+    }
     unsafe {
         let mask = CreateBitmap(32, 32, 1, 1, null());
         let info = ICONINFO {

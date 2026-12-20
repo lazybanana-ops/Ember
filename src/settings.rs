@@ -54,14 +54,17 @@ fn refresh() {
     }
     let controls = [
         ("Theme", ["Dark", "Light", "Contrast"][a.theme as usize]),
-        ("Accent", ["Green", "Blue", "Violet"][a.accent as usize]),
+        (
+            "Accent",
+            ["Green", "Blue", "Violet", "Ember"][a.accent as usize],
+        ),
         ("Opacity", ["100%", "90%", "80%"][a.opacity as usize]),
         ("Corners", ["Round", "Soft", "Square"][a.radius as usize]),
         ("Width", ["Standard", "Wide"][a.wide as usize]),
         ("Reset appearance", ""),
         (
             "Mascot",
-            ["Eyes", "Off", "Picture", "Spirit"][a.mode as usize],
+            ["Kitten", "Off", "Picture", "Spirit"][a.mode as usize],
         ),
         ("Side", ["Left", "Right"][a.right as usize]),
         ("Picture size", ["30", "24", "18"][a.size as usize]),
@@ -105,7 +108,7 @@ fn change(id: usize, path: Option<&Path>) {
         28 => cycle(&mut a.style),
         29 => cycle(&mut a.effect),
         10 => cycle(&mut a.theme),
-        11 => cycle(&mut a.accent),
+        11 => a.accent = (a.accent + 1) % 4,
         12 => cycle(&mut a.opacity),
         13 => cycle(&mut a.radius),
         14 => a.wide ^= 1,
@@ -113,7 +116,7 @@ fn change(id: usize, path: Option<&Path>) {
             a.theme = 0;
             a.style = 0;
             a.effect = 0;
-            a.accent = 0;
+            a.accent = appearance::EMBER_ACCENT;
             a.opacity = 0;
             a.radius = 0;
             a.wide = 0;

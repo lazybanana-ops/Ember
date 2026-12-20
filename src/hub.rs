@@ -509,61 +509,90 @@ pub fn adjacent(delta: i32) -> Action {
     let i = (tab(page()) as i32 + delta).rem_euclid(TABS.len() as i32) as usize;
     Action::Activity(Cmd::Switch(TABS[i].0))
 }
+pub const TAB_LEFT: i32 = 32;
+pub const TAB_WIDTH: i32 = 34;
+pub const DIVIDER: i32 = 419;
+pub const BODY_OFFSET: i32 = 13;
+pub const UTILITIES: [(Action, &str); 3] = [
+    (Action::Hide, "Hide to tray"),
+    (Action::Customize, "Customize"),
+    (Action::Collapse, "Collapse"),
+];
+
 pub fn hit(x: i32, y: i32) -> Option<Action> {
     use crate::extras::Op;
     use Cmd::*;
     let command = |c| Some(Action::Activity(c));
     let p = page();
     let back = || command(Switch(read(|h| h.calendar_parent.unwrap_or(Page::Widgets))));
-    if y >= 151 {
-        if (140..300).contains(&x) {
-            return command(Switch(TABS[((x - 140) / 20) as usize].0));
+    if y < 41 {
+        if x >= 500 {
+            return UTILITIES.get(((x - 500) / 34) as usize).map(|item| item.0);
         }
-        if (44..120).contains(&x) {
-            return Some(Action::Customize);
+        if (TAB_LEFT..TAB_LEFT + TAB_WIDTH * TABS.len() as i32).contains(&x) {
+            let tab = TABS[((x - TAB_LEFT) / TAB_WIDTH) as usize].0;
+            return command(Switch(tab));
         }
-        if (325..389).contains(&x) {
-            return Some(Action::Hide);
+        if !(309..500).contains(&x) {
+            return None;
         }
-        return None;
-    }
-    if y < 45 {
-        if x >= 379 {
-            return Some(Action::Collapse);
-        }
-        if (135..310).contains(&x) && timer::current().alert(timer::now()) {
+        if p != Page::Timer && timer::current().alert(timer::now()) {
             return command(Switch(Page::Timer));
         }
-        if (135..310).contains(&x) && read(|h| h.notice().is_some() && !h.unsaved) {
-            return command(DismissNotice);
+        if read(|h| h.notice().is_some()) {
+            return if read(|h| h.unsaved) {
+                None
+            } else {
+                command(DismissNotice)
+            };
         }
-        if p == Page::Calendar && x >= 308 {
-            return command(Month(if x < 344 { -1 } else { 1 }));
-        }
-        if p == Page::Ask && x >= 310 {
-            return command(Extra(Op::Reset));
-        }
-        if p == Page::Today && x >= 310 {
-            return command(Extra(Op::Sync));
-        }
-        if p == Page::Clipboard && x >= 310 {
-            return command(Extra(Op::Clipboard));
-        }
-        if x >= 310 {
-            return command(match p {
-                Page::Shelf => Paste,
-                Page::Tasks => Add,
-                _ => Switch(Page::Music),
-            });
-        }
-        if x < 135 {
+        if (318..390).contains(&x) {
             return match p {
-                Page::Calendar => back(),
-                Page::Tasks => command(Switch(Page::Today)),
+                Page::Calendar => command(Month(if x < 354 { -1 } else { 1 })),
+                Page::Ask => command(Extra(Op::Reset)),
+                Page::Today => command(Extra(Op::Sync)),
+                Page::Clipboard => command(Extra(Op::Clipboard)),
+                Page::Shelf => command(Paste),
+                Page::Tasks => command(Add),
                 Page::Presets => command(Switch(Page::Timer)),
                 _ => None,
             };
         }
+        return None;
+    }
+    if x >= DIVIDER {
+        return if p == Page::Calendar {
+            back()
+        } else {
+            command(Switch(Page::Calendar))
+        };
+    }
+    if p == Page::Timer {
+        return match (x, y) {
+            (153..=227, 131..=171) => Some(Action::Primary),
+            (228..=313, 131..=171) => {
+                if timer::current().timer == timer::Timer::Idle {
+                    command(Switch(Page::Presets))
+                } else {
+                    Some(Action::Clear)
+                }
+            }
+            (314..=404, 131..=171) => Some(Action::Quiet),
+            _ => None,
+        };
+    }
+    if p == Page::Music {
+        if (202..358).contains(&x) && (123..172).contains(&y) && media::track().active {
+            return command(Play(match x {
+                ..254 => media::Control::Prev,
+                254..306 => media::Control::Toggle,
+                _ => media::Control::Next,
+            }));
+        }
+        return None;
+    }
+    let y = y - BODY_OFFSET;
+    if !(45..151).contains(&y) {
         return None;
     }
     if x < 52 {
@@ -618,19 +647,6 @@ pub fn hit(x: i32, y: i32) -> Option<Action> {
                 command(Switch(Page::Calendar))
             }
         }
-        Page::Timer if (108..145).contains(&y) => {
-            if x < 155 {
-                Some(Action::Primary)
-            } else if x < 275 {
-                if timer::current().timer == timer::Timer::Idle {
-                    command(Switch(Page::Presets))
-                } else {
-                    Some(Action::Clear)
-                }
-            } else {
-                Some(Action::Quiet)
-            }
-        }
         Page::Presets => {
             let i = ((y - 45) / 53) * 4 + (x - 52) / 84;
             Some(Action::Preset(timer::PRESETS[i as usize]))
@@ -642,15 +658,6 @@ pub fn hit(x: i32, y: i32) -> Option<Action> {
             } else {
                 command(Tile(i, x >= if i == 0 { 134 } else { 306 }))
             }
-        }
-        Page::Music if y >= 119 && (148..292).contains(&x) && media::track().active => {
-            command(Play(if x < 196 {
-                media::Control::Prev
-            } else if x < 244 {
-                media::Control::Toggle
-            } else {
-                media::Control::Next
-            }))
         }
         Page::Tasks | Page::Shelf => {
             if p == Page::Shelf && read(Hub::count) == 0 {
